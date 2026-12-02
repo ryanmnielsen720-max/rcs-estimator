@@ -54,6 +54,21 @@ const LAYER_GROUP: Record<string, string> = {
   hardscape: 'Hardscape features', water: 'Water features', site: 'Site',
 };
 
+/** "1–3" or "1, 2, 5" from a list of station numbers */
+export function stationLabel(stations: number[]): string {
+  const s = [...new Set(stations)].filter((n) => n > 0).sort((a, b) => a - b);
+  if (!s.length) return '';
+  const out: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    let j = i;
+    while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+    out.push(j - i >= 2 ? `${s[i]}–${s[j]}` : s.slice(i, j + 1).join(', '));
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
 export function areaLabel(item: DesignItem): string {
   return (item.name && item.name.trim()) || typeDef(item.item_type).label;
 }
@@ -118,6 +133,19 @@ export function buildAutoLines(items: DesignItem[], ctx: PricingContext): Estima
           markup_pct: materialMarkup(pi, ctx), sort: sort++,
         });
       }
+    }
+
+    // Valves in a valve box
+    for (const v of item.valves ?? []) {
+      const pi = v.price_item_id ? ctx.priceItems.get(v.price_item_id) : null;
+      if (!pi) continue;
+      lines.push({
+        design_item_id: item.id, group_name: group, kind: 'material', source: 'item',
+        description: describeItem(pi), price_item_id: pi.id, labor_rate_id: null,
+        quantity: 1, unit: pi.unit,
+        unit_cost: ctx.lockedCosts.get(pi.id) ?? Number(pi.cost),
+        markup_pct: materialMarkup(pi, ctx), sort: sort++,
+      });
     }
 
     // A recipe: several materials and labor from one outline

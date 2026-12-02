@@ -5,7 +5,7 @@ import type { Design, DesignItem, Geometry } from '../lib/types';
 import { typeDef } from '../lib/catalog';
 import { closeRing, measureLine, measurePolygon, zoneLayout, type ZoneTap, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
 import { geocode } from '../lib/data';
-import { num } from '../lib/calc';
+import { num, stationLabel } from '../lib/calc';
 
 export type NewItem = Pick<DesignItem, 'kind' | 'item_type' | 'geometry' | 'area_sqft' | 'perimeter_ft'> & {
   spacing_ft?: number;
@@ -276,7 +276,8 @@ export default function MapDesigner(p: Props) {
         color: sel ? '#c4372b' : def.stroke, weight: sel ? 5 : 4,
         dashArray: it.phase === 'existing' ? '6,6' : undefined, interactive: false,
       }).addTo(g);
-      line.bindTooltip(`${it.name || def.label}${it.perimeter_ft ? ` · ${num(it.perimeter_ft, 0)} ft` : ''}`,
+      const stn = p.items.filter((b) => b.item_type === 'valvebox').flatMap((b) => (b.valves ?? []).filter((v) => v.zone_id === it.id).map((v) => v.station));
+      line.bindTooltip(`${it.name || def.label}${stn.length ? ` · Stn ${stationLabel(stn)}` : ''}${it.perimeter_ft ? ` · ${num(it.perimeter_ft, 0)} ft` : ''}`,
         { permanent: true, direction: 'center', className: 'area-label', interactive: false });
       hit.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
       if (it.id === p.editingId) {
@@ -305,7 +306,10 @@ export default function MapDesigner(p: Props) {
           }).addTo(g);
         }
       }
-      const qty = it.quantity > 1 ? `<span class="pt-qty">${it.quantity}</span>` : '';
+      const valves = it.item_type === 'valvebox' ? (it.valves ?? []) : [];
+      const qty = valves.length
+        ? `<span class="pt-qty">${valves.length}</span><span class="pt-cap">Stn ${stationLabel(valves.map((v) => v.station))}</span>`
+        : it.quantity > 1 ? `<span class="pt-qty">${it.quantity}</span>` : '';
       const icon = L.divIcon({
         className: '',
         html: `<div class="pt${it.item_type === 'valvebox' ? ' square' : ''}${sel ? ' sel' : ''}${it.phase === 'existing' ? ' existing' : ''}" style="background:${def.fill};border-color:${def.stroke}">${LETTER[def.key] ?? ''}${qty}</div>`,

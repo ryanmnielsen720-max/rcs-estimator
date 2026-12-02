@@ -1,4 +1,4 @@
-import type { DesignItem, EstimateLine } from '../lib/types';
+import type { DesignItem, EstimateLine, Valve } from '../lib/types';
 import type { Catalog } from '../lib/data';
 import { ITEM_TYPES, NON_PRICED, typeDef, UNIT_LABEL } from '../lib/catalog';
 import { linePrice, money, num } from '../lib/calc';
@@ -28,6 +28,7 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
   const others = catalog.recipes.filter((r) => !r.applies_to.includes(item.item_type));
 
   const itemChoices = catalog.priceItems.filter((p) => p.active || p.id === item.price_item_id).filter((p) => {
+    if (item.item_type === 'valvebox') return p.category === 'irrigation' && /valve box/i.test(p.name);
     if (def.plant) return p.category === 'plant';
     if (item.kind === 'area') return ['material', 'hardscape', 'other'].includes(p.category);
     return true;
@@ -91,6 +92,50 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
         </section>
       )}
 
+      {item.item_type === 'valvebox' && (() => {
+        const valves = item.valves ?? [];
+        const valveChoices = catalog.priceItems.filter((p) => p.active && p.category === 'irrigation' && /valve/i.test(p.name) && !/box|lid/i.test(p.name));
+        const zones = items.filter((z) => z.item_type === 'sprinkler_zone');
+        const nextStation = Math.max(0, ...items.flatMap((b) => (b.valves ?? []).map((v) => v.station))) + 1;
+        const set = (next: Valve[]) => onChange({ valves: next });
+        return (
+          <section>
+            <div className="row between">
+              <h3>Valves in this box</h3>
+              <button className="small primary" onClick={() => set([...valves, {
+                station: nextStation,
+                price_item_id: valves[valves.length - 1]?.price_item_id ?? null,
+                zone_id: null,
+              }])}>Add valve</button>
+            </div>
+            {valves.length === 0 && <p className="faint mt">No valves yet. Add one for each station on this manifold.</p>}
+            {valves.map((v, i) => (
+              <div className="valve-row" key={i}>
+                <label className="field">Station
+                  <input type="number" min={1} inputMode="numeric" defaultValue={v.station} key={`st${i}${v.station}`}
+                    onBlur={(e) => { const n = Math.max(1, Math.round(Number(e.target.value) || 1)); if (n !== v.station) set(valves.map((x, j) => (j === i ? { ...x, station: n } : x))); }} />
+                </label>
+                <label className="field">Valve
+                  <select value={v.price_item_id ?? ''} onChange={(e) => set(valves.map((x, j) => (j === i ? { ...x, price_item_id: e.target.value || null } : x)))}>
+                    <option value="">Pick a valve</option>
+                    {valveChoices.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.cost)}</option>)}
+                  </select>
+                </label>
+                <button className="ghost small danger" aria-label="Remove valve" onClick={() => set(valves.filter((_, j) => j !== i))}>✕</button>
+                {zones.length > 0 && (
+                  <label className="field" style={{ gridColumn: '1 / -1' }}>Runs which zone (optional)
+                    <select value={v.zone_id ?? ''} onChange={(e) => set(valves.map((x, j) => (j === i ? { ...x, zone_id: e.target.value || null } : x)))}>
+                      <option value="">Not linked</option>
+                      {zones.map((z) => <option key={z.id} value={z.id}>{z.name || 'Zone'}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+            ))}
+          </section>
+        );
+      })()}
+
       {item.item_type === 'sprinkler_zone' && (() => {
         const heads = items.filter((h) => h.zone_id === item.id);
         const common = heads.length && heads.every((h) => h.price_item_id === heads[0].price_item_id) ? heads[0].price_item_id : '';
@@ -109,7 +154,7 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
         );
       })()}
 
-      {item.kind === 'point' && (
+      {item.kind === 'point' && item.item_type !== 'valvebox' && (
         <section>
           <label className="field">How many at this spot
             <div className="row" style={{ gap: 6 }}>
@@ -143,7 +188,7 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
               </select>
             </label>
           )}
-          <label className="field mt">{item.kind !== 'point' ? (item.kind === 'line' ? 'Or a single pipe (priced per foot)' : 'Or a single material') : def.plant ? 'Species and size' : 'Item'}
+          <label className="field mt">{item.kind !== 'point' ? (item.kind === 'line' ? 'Or a single pipe (priced per foot)' : 'Or a single material') : def.plant ? 'Species and size' : item.item_type === 'valvebox' ? 'Valve box (lid included)' : 'Item'}
             <select value={item.price_item_id ?? ''} onChange={(e) => onChange({ price_item_id: e.target.value || null })}>
               <option value="">None</option>
               {itemChoices.map((p) => (
