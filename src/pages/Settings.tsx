@@ -71,10 +71,40 @@ export default function SettingsPage() {
         <div><button className="primary">Save settings</button></div>
       </form>
 
+      <PasswordCard />
+
       <StandardTextEditor kind="term" title="Standard terms" rows={catalog.standardText} onChange={reload} />
       <StandardTextEditor kind="note" title="Standard notes" rows={catalog.standardText} onChange={reload} />
       <StandardTextEditor kind="exclusion" title="Standard exclusions" rows={catalog.standardText} onChange={reload} />
     </div>
+  );
+}
+
+function PasswordCard() {
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (pw.length < 8) { setMsg({ kind: 'error', text: 'Use at least 8 characters.' }); return; }
+    if (pw !== pw2) { setMsg({ kind: 'error', text: "The two passwords don't match." }); return; }
+    setBusy(true);
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    setBusy(false);
+    if (error) setMsg({ kind: 'error', text: error.message });
+    else { setMsg({ kind: 'ok', text: 'Password changed.' }); setPw(''); setPw2(''); }
+  }
+  return (
+    <form className="card stack mb" onSubmit={save}>
+      <h2>Your password</h2>
+      <div className="grid two">
+        <label className="field">New password<input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+        <label className="field">Type it again<input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></label>
+      </div>
+      {msg && <div className={msg.kind === 'error' ? 'error' : 'notice'}>{msg.text}</div>}
+      <div><button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button></div>
+    </form>
   );
 }
 
