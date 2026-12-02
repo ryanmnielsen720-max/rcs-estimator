@@ -147,6 +147,7 @@ export default function MapDesigner(p: Props) {
     const m = map.current, g = group.current;
     if (!m || !g) return;
     g.clearLayers();
+    const drawing = !!p.tool;
     const hidden = new Set(p.design.hidden_layers);
     const drawable = p.items.filter((it) => {
       const def = typeDef(it.item_type);
@@ -170,10 +171,12 @@ export default function MapDesigner(p: Props) {
         dashArray: existing ? '6,6' : undefined,
         fillColor: def.fill === 'transparent' ? def.stroke : def.fill,
         fillOpacity: def.fill === 'transparent' ? 0 : existing ? 0.2 : 0.55,
+        // While a tool is active, taps pass through to the map so you can draw or place inside an area
+        interactive: !drawing,
         bubblingMouseEvents: false,
       }).addTo(g);
       const label = `${it.name || def.label}${it.area_sqft ? ` · ${num(it.area_sqft, 0)} sq ft` : ''}`;
-      poly.bindTooltip(label, { permanent: true, direction: 'center', className: 'area-label' });
+      poly.bindTooltip(label, { permanent: true, direction: 'center', className: 'area-label', interactive: false });
       poly.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
       if (it.id === p.editingId) {
         poly.pm.enable({ allowSelfIntersection: false, snappable: true });
@@ -207,14 +210,14 @@ export default function MapDesigner(p: Props) {
         html: `<div class="pt${sel ? ' sel' : ''}${it.phase === 'existing' ? ' existing' : ''}" style="background:${def.fill};border-color:${def.stroke}">${LETTER[def.key] ?? ''}${qty}</div>`,
         iconSize: [26, 26], iconAnchor: [13, 13],
       });
-      const mk = L.marker(ll, { icon, draggable: true, autoPan: true, bubblingMouseEvents: false }).addTo(g);
+      const mk = L.marker(ll, { icon, draggable: !drawing, interactive: !drawing, autoPan: true, bubblingMouseEvents: false }).addTo(g);
       mk.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
       mk.on('dragend', () => {
         const n = mk.getLatLng();
         props.current.onGeometry(it.id, { type: 'Point', coordinates: [n.lng, n.lat] }, { area_sqft: null, perimeter_ft: null });
       });
     }
-  }, [p.items, p.selectedId, p.editingId, p.design.hidden_layers, p.design.show_canopy, p.phaseFilter, p.canopyFt]);
+  }, [p.items, p.selectedId, p.editingId, p.design.hidden_layers, p.design.show_canopy, p.phaseFilter, p.canopyFt, p.tool]);
 
   // Fly to a newly found property when nothing is drawn yet
   useEffect(() => {

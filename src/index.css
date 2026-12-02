@@ -244,8 +244,9 @@ td input, td select { min-height: 36px; padding: 4px 8px; }
 
 /* ---------- tablet and phone ---------- */
 @media (max-width: 900px) {
-  .side { width: 300px; }
   .nav a { padding: 0 10px; }
+  .map-overlay.bottom-left { bottom: 76px; }
+  .designer .leaflet-bottom { bottom: 64px; }
 }
 @media (max-width: 720px) {
   .topbar { height: auto; flex-wrap: wrap; padding: 8px 12px; }
@@ -254,16 +255,5 @@ td input, td select { min-height: 36px; padding: 4px 8px; }
   .ws-tabs { margin-left: 0; width: 100%; overflow-x: auto; }
   .toolbar { width: 70px; }
   .toolbar .tool { font-size: 10px; }
-  .side {
-    position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 70%;
-    border-left: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
-    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.12); z-index: 800; transform: translateY(calc(100% - 64px));
-    transition: transform 0.25s ease;
-  }
-  .side.open { transform: translateY(0); }
-  .side .drawer-handle {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    min-height: 64px; padding: 8px 16px; cursor: pointer; border-bottom: 1px solid var(--line);
-  }
   .map-overlay.top-left { right: 12px; }
 }
