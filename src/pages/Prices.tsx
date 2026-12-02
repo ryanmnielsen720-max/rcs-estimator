@@ -42,7 +42,7 @@ type Run = (fn: () => Promise<unknown>) => Promise<void>;
 
 const blankItem = {
   name: '', category: 'material', unit: 'each', cost: '', markup_pct: '', vendor_id: '',
-  species: '', container_size: '', mature_width_ft: '', tons_per_cuyd: '', sku: '', notes: '',
+  species: '', container_size: '', mature_width_ft: '', tons_per_cuyd: '', sku: '', tier_group: '', tier_min_qty: '', notes: '',
 };
 
 function ItemsTab({ items, vendors, run }: { items: PriceItem[]; vendors: Vendor[]; run: Run }) {
@@ -61,7 +61,8 @@ function ItemsTab({ items, vendors, run }: { items: PriceItem[]; vendors: Vendor
       markup_pct: i.markup_pct == null ? '' : String(i.markup_pct), vendor_id: i.vendor_id ?? '',
       species: i.species ?? '', container_size: i.container_size ?? '',
       mature_width_ft: i.mature_width_ft == null ? '' : String(i.mature_width_ft),
-      tons_per_cuyd: i.tons_per_cuyd == null ? '' : String(i.tons_per_cuyd), sku: i.sku ?? '', notes: i.notes ?? '',
+      tons_per_cuyd: i.tons_per_cuyd == null ? '' : String(i.tons_per_cuyd), sku: i.sku ?? '', tier_group: i.tier_group ?? '',
+      tier_min_qty: i.tier_min_qty == null ? '' : String(i.tier_min_qty), notes: i.notes ?? '',
     } : { ...blankItem });
   }
 
@@ -75,6 +76,7 @@ function ItemsTab({ items, vendors, run }: { items: PriceItem[]; vendors: Vendor
       species: edit.species || null, container_size: edit.container_size || null,
       mature_width_ft: n(edit.mature_width_ft), tons_per_cuyd: n(edit.tons_per_cuyd),
       sku: edit.sku || null, notes: edit.notes || null,
+      tier_group: edit.tier_group.trim() || null, tier_min_qty: edit.tier_group.trim() ? (n(edit.tier_min_qty) ?? 0) : null,
     };
     run(async () => {
       if (edit.id) must(await supabase.from('price_items').update(row).eq('id', edit.id).select());
@@ -144,6 +146,10 @@ function ItemsTab({ items, vendors, run }: { items: PriceItem[]; vendors: Vendor
               <label className="field">Tons per cubic yard<input type="number" step="0.01" inputMode="decimal" value={edit.tons_per_cuyd} onChange={(e) => setEdit({ ...edit, tons_per_cuyd: e.target.value })} placeholder="1.4" /></label>
             )}
             <label className="field">SKU<input value={edit.sku} onChange={(e) => setEdit({ ...edit, sku: e.target.value })} /></label>
+            <label className="field">Volume tier group (optional)<input value={edit.tier_group} onChange={(e) => setEdit({ ...edit, tier_group: e.target.value })} placeholder="Same name on every tier" /></label>
+            {edit.tier_group.trim() && (
+              <label className="field">Tier starts at (quantity)<input type="number" step="1" inputMode="decimal" value={edit.tier_min_qty} onChange={(e) => setEdit({ ...edit, tier_min_qty: e.target.value })} /></label>
+            )}
           </div>
           <label className="field">Notes<input value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></label>
           <div className="row">

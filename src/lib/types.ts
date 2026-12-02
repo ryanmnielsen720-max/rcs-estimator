@@ -73,6 +73,8 @@ export type PriceItem = {
   mature_width_ft: number | null;
   tons_per_cuyd: number | null;
   sku: string | null;
+  tier_group: string | null;
+  tier_min_qty: number | null;
   notes: string | null;
   active: boolean;
   updated_at: string;

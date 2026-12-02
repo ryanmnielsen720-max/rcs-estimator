@@ -129,7 +129,38 @@ export function buildAutoLines(items: DesignItem[], ctx: PricingContext): Estima
       }
     }
   }
-  return mergeLines(lines);
+  return mergeLines(applyTiers(lines, ctx));
+}
+
+/**
+ * Volume pricing: price items sharing a tier group are priced as one order.
+ * Add up the quantity across the whole estimate and use the tier it falls in.
+ */
+function applyTiers(lines: EstimateLine[], ctx: PricingContext): EstimateLine[] {
+  const totals = new Map<string, number>();
+  for (const l of lines) {
+    const pi = l.price_item_id ? ctx.priceItems.get(l.price_item_id) : null;
+    if (pi?.tier_group) totals.set(pi.tier_group, (totals.get(pi.tier_group) ?? 0) + Number(l.quantity));
+  }
+  if (!totals.size) return lines;
+  const pick = new Map<string, PriceItem>();
+  for (const [group, qty] of totals) {
+    const tiers = [...ctx.priceItems.values()]
+      .filter((p) => p.tier_group === group && p.active)
+      .sort((a, b) => Number(a.tier_min_qty ?? 0) - Number(b.tier_min_qty ?? 0));
+    let best = tiers[0];
+    for (const t of tiers) if (Number(t.tier_min_qty ?? 0) <= qty) best = t;
+    if (best) pick.set(group, best);
+  }
+  return lines.map((l) => {
+    const pi = l.price_item_id ? ctx.priceItems.get(l.price_item_id) : null;
+    const best = pi?.tier_group ? pick.get(pi.tier_group) : null;
+    if (!best || best.id === l.price_item_id) return l;
+    return {
+      ...l, price_item_id: best.id, description: describeItem(best) + (l.description.endsWith('" deep)') ? l.description.slice(l.description.lastIndexOf(' (')) : ''),
+      unit: best.unit, unit_cost: ctx.lockedCosts.get(best.id) ?? Number(best.cost), markup_pct: materialMarkup(best, ctx),
+    };
+  });
 }
 
 function recipeLine(
