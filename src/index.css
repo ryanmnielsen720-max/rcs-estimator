@@ -295,3 +295,6 @@ td input, td select { min-height: 36px; padding: 4px 8px; }
 }
 .valve-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 6px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .valve-row .field { margin: 0; }
+
+.area-label.clickable { cursor: pointer; pointer-events: auto; }
+.area-label.sel { outline: 2px solid #c4372b; }

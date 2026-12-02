@@ -276,8 +276,9 @@ export default function MapDesigner(p: Props) {
       }
     }
 
-    for (const it of drawable.filter((i) => i.kind === 'line')) {
-      if (it.geometry.type !== 'LineString') continue;
+    const lineItems = drawable.filter((i) => i.kind === 'line');
+    lineItems.forEach((it, idx) => {
+      if (it.geometry.type !== 'LineString') return;
       const def = typeDef(it.item_type);
       const sel = it.id === p.selectedId;
       const latlngs = it.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng));
@@ -287,10 +288,42 @@ export default function MapDesigner(p: Props) {
         color: sel ? '#c4372b' : def.stroke, weight: sel ? 5 : 4,
         dashArray: it.phase === 'existing' ? '6,6' : undefined, interactive: false,
       }).addTo(g);
-      const stn = p.items.filter((b) => b.item_type === 'valvebox').flatMap((b) => (b.valves ?? []).filter((v) => v.zone_id === it.id).map((v) => v.station));
-      line.bindTooltip(`${it.name || def.label}${stn.length ? ` · Stn ${stationLabel(stn)}` : ''}${it.perimeter_ft ? ` · ${num(it.perimeter_ft, 0)} ft` : ''}`,
-        { permanent: true, direction: 'center', className: 'area-label', interactive: false });
+
+      // Label: name, the zone it feeds, its station, and its length. Tapping the label selects this line,
+      // which is how you reach a line hiding underneath another one.
+      const zoneId = it.item_type === 'sprinkler_zone' ? it.id : it.parent_zone_id;
+      const zone = zoneId ? p.items.find((z) => z.id === zoneId) : null;
+      const stn = zoneId
+        ? p.items.filter((b) => b.item_type === 'valvebox').flatMap((b) => (b.valves ?? []).filter((v) => v.zone_id === zoneId).map((v) => v.station))
+        : [];
+      const parts = [
+        it.name || def.label,
+        it.item_type !== 'sprinkler_zone' && zone ? (zone.name || 'Zone') : null,
+        stn.length ? `Stn ${stationLabel(stn)}` : null,
+        it.perimeter_ft ? `${num(it.perimeter_ft, 0)} ft` : null,
+      ].filter(Boolean);
+
+      // Stagger label positions so labels of overlapping lines don't sit on top of each other
+      const frac = [0.5, 0.25, 0.75, 0.4, 0.6][idx % 5];
+      let at = latlngs[0], want = 0;
+      const total = latlngs.slice(1).reduce((t, ll, i) => t + latlngs[i].distanceTo(ll), 0);
+      want = total * frac;
+      for (let i = 1; i < latlngs.length; i++) {
+        const d = latlngs[i - 1].distanceTo(latlngs[i]);
+        if (want <= d || i === latlngs.length - 1) {
+          const f = d > 0 ? Math.min(1, want / d) : 0;
+          at = L.latLng(latlngs[i - 1].lat + (latlngs[i].lat - latlngs[i - 1].lat) * f, latlngs[i - 1].lng + (latlngs[i].lng - latlngs[i - 1].lng) * f);
+          break;
+        }
+        want -= d;
+      }
+      const tip = L.tooltip({
+        permanent: true, direction: 'center', interactive: !drawing,
+        className: `area-label${sel ? ' sel' : ''}${drawing ? '' : ' clickable'}`,
+      }).setLatLng(at).setContent(parts.join(' · ')).addTo(g);
+      tip.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
       hit.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
+
       if (it.id === p.editingId) {
         line.options.interactive = true;
         line.pm.enable({ snappable: true });
@@ -300,7 +333,7 @@ export default function MapDesigner(p: Props) {
           props.current.onGeometry(it.id, { type: 'LineString', coordinates: coords }, measureLine(coords));
         });
       }
-    }
+    });
 
     for (const it of points) {
       if (it.geometry.type !== 'Point') continue;
