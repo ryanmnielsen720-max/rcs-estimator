@@ -1,4 +1,4 @@
-import { View, Image, Svg, Polygon, Circle, Text } from '@react-pdf/renderer';
+import { View, Image, Svg, Polygon, Polyline, Circle, Rect, Text } from '@react-pdf/renderer';
 import type { Design, DesignItem } from '../lib/types';
 import { typeDef } from '../lib/catalog';
 import { fitView, geometryWorldBounds } from '../lib/geo';
@@ -27,6 +27,7 @@ export default function DesignPicture({ items, design, width, height, canopyFt, 
   const areas = shown.filter((i) => i.kind === 'area' && i.geometry.type === 'Polygon')
     .sort((a, b) => (b.area_sqft ?? 0) - (a.area_sqft ?? 0));
   const points = shown.filter((i) => i.kind === 'point' && i.geometry.type === 'Point');
+  const lines = shown.filter((i) => i.kind === 'line' && i.geometry.type === 'LineString');
 
   return (
     <View style={{ width, height, position: 'relative', overflow: 'hidden', backgroundColor: '#ffffff', borderRadius: 4 }}>
@@ -47,6 +48,15 @@ export default function DesignPicture({ items, design, width, height, canopyFt, 
               strokeDasharray={a.phase === 'existing' || a.item_type === 'property' ? '4,3' : undefined} />
           );
         })}
+        {lines.map((ln) => {
+          if (ln.geometry.type !== 'LineString') return null;
+          const def = typeDef(ln.item_type);
+          const pts = ln.geometry.coordinates.map(([lng, lat]) => { const q = project(lng, lat); return `${q.x.toFixed(1)},${q.y.toFixed(1)}`; }).join(' ');
+          return (
+            <Polyline key={ln.id} points={pts} fill="none" stroke={def.stroke} strokeWidth={1.6}
+              strokeDasharray={ln.phase === 'existing' ? '4,3' : undefined} />
+          );
+        })}
         {points.map((pt) => {
           if (pt.geometry.type !== 'Point') return null;
           const def = typeDef(pt.item_type);
@@ -55,7 +65,9 @@ export default function DesignPicture({ items, design, width, height, canopyFt, 
           return (
             <Svg key={pt.id}>
               {w ? <Circle cx={p.x} cy={p.y} r={(w / 2) * unitsPerFoot} fill={def.fill} fillOpacity={0.25} stroke={def.stroke} strokeWidth={0.6} strokeDasharray="2,2" /> : null}
-              <Circle cx={p.x} cy={p.y} r={4} fill={def.fill} stroke="#ffffff" strokeWidth={1} />
+              {pt.item_type === 'valvebox'
+                ? <Rect x={p.x - 4} y={p.y - 4} width={8} height={8} fill={def.fill} stroke="#ffffff" strokeWidth={1} />
+                : <Circle cx={p.x} cy={p.y} r={4} fill={def.fill} stroke="#ffffff" strokeWidth={1} />}
             </Svg>
           );
         })}

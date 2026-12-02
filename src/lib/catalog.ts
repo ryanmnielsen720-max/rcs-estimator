@@ -1,7 +1,7 @@
 export type ItemTypeDef = {
   key: string;
   label: string;
-  kind: 'area' | 'point';
+  kind: 'area' | 'point' | 'line';
   layer: 'hardscape' | 'planting' | 'irrigation' | 'lighting' | 'water' | 'site';
   fill: string;
   stroke: string;
@@ -26,10 +26,12 @@ export const ITEM_TYPES: ItemTypeDef[] = [
   { key: 'flower', label: 'Flowers', kind: 'point', layer: 'planting', fill: '#E06C9F', stroke: '#993556', sizeFt: 1.5, plant: true },
   { key: 'sprinkler', label: 'Sprinkler head', kind: 'point', layer: 'irrigation', fill: '#378ADD', stroke: '#0C447C', sizeFt: 1 },
   { key: 'spigot', label: 'Water spigot', kind: 'point', layer: 'irrigation', fill: '#1D9E75', stroke: '#085041', sizeFt: 1 },
+  { key: 'valvebox', label: 'Valve box', kind: 'point', layer: 'irrigation', fill: '#2E7D6B', stroke: '#0B3D32', sizeFt: 1.5 },
   { key: 'drain', label: 'Drain', kind: 'point', layer: 'irrigation', fill: '#5F5E5A', stroke: '#2C2C2A', sizeFt: 1 },
   { key: 'boulder', label: 'Boulder', kind: 'point', layer: 'hardscape', fill: '#888780', stroke: '#444441', sizeFt: 3 },
   { key: 'light', label: 'Light', kind: 'point', layer: 'lighting', fill: '#EF9F27', stroke: '#854F0B', sizeFt: 1 },
   { key: 'waterfall', label: 'Waterfall', kind: 'point', layer: 'water', fill: '#378ADD', stroke: '#0C447C', sizeFt: 4 },
+  { key: 'sprinkler_line', label: 'Sprinkler line', kind: 'line', layer: 'irrigation', fill: '#1E6FD9', stroke: '#1E6FD9' },
 ];
 
 export const LAYERS: { key: ItemTypeDef['layer']; label: string }[] = [

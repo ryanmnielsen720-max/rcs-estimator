@@ -3,7 +3,7 @@ import L from 'leaflet';
 import '@geoman-io/leaflet-geoman-free';
 import type { Design, DesignItem, Geometry } from '../lib/types';
 import { typeDef } from '../lib/catalog';
-import { closeRing, measurePolygon, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
+import { closeRing, measureLine, measurePolygon, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
 import { geocode } from '../lib/data';
 import { num } from '../lib/calc';
 
@@ -25,11 +25,12 @@ type Props = {
   onView: (center: { lat: number; lng: number }, zoom: number) => void;
   onOpacity: (v: number) => void;
   onToolDone: () => void;
+  onDelete: (id: string) => void;
 };
 
 const MERIDIAN = { lat: 43.6121, lng: -116.3915 };
 const LETTER: Record<string, string> = {
-  tree: 'T', shrub: 'S', flower: 'F', sprinkler: 'H', spigot: 'W', drain: 'D', boulder: 'B', light: 'L', waterfall: 'WF',
+  tree: 'T', shrub: 'S', flower: 'F', sprinkler: 'H', spigot: 'W', drain: 'D', valvebox: 'V', boulder: 'B', light: 'L', waterfall: 'WF',
 };
 
 export default function MapDesigner(p: Props) {
@@ -88,6 +89,16 @@ export default function MapDesigner(p: Props) {
       const cur = props.current;
       const gj = (e.layer as L.Polygon).toGeoJSON();
       m.removeLayer(e.layer);
+      if (cur.tool && gj.geometry.type === 'LineString') {
+        const coords = gj.geometry.coordinates as number[][];
+        if (coords.length < 2) return;
+        cur.onCreate({
+          kind: 'line', item_type: cur.tool,
+          geometry: { type: 'LineString', coordinates: coords }, ...measureLine(coords),
+        });
+        cur.onToolDone();
+        return;
+      }
       if (!cur.tool || gj.geometry.type !== 'Polygon') return;
       const coords = closeRing(gj.geometry.coordinates as number[][][]);
       const meas = measurePolygon(coords);
@@ -135,6 +146,13 @@ export default function MapDesigner(p: Props) {
         pathOptions: { color: def.stroke, fillColor: def.fill === 'transparent' ? def.stroke : def.fill, fillOpacity: 0.35, weight: 2 },
         templineStyle: { color: def.stroke, weight: 2 },
         hintlineStyle: { color: def.stroke, dashArray: '5,5' },
+        finishOn: null,
+      } as L.PM.DrawModeOptions);
+    } else if (def.kind === 'line') {
+      m.pm.enableDraw('Line', {
+        templineStyle: { color: def.stroke, weight: 4 },
+        hintlineStyle: { color: def.stroke, dashArray: '5,5' },
+        pathOptions: { color: def.stroke, weight: 4 },
         finishOn: null,
       } as L.PM.DrawModeOptions);
     } else {
@@ -191,6 +209,31 @@ export default function MapDesigner(p: Props) {
       }
     }
 
+    for (const it of drawable.filter((i) => i.kind === 'line')) {
+      if (it.geometry.type !== 'LineString') continue;
+      const def = typeDef(it.item_type);
+      const sel = it.id === p.selectedId;
+      const latlngs = it.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng));
+      // A wide invisible stroke makes the line easy to tap on a tablet
+      const hit = L.polyline(latlngs, { color: '#000', weight: 22, opacity: 0, interactive: !drawing, bubblingMouseEvents: false }).addTo(g);
+      const line = L.polyline(latlngs, {
+        color: sel ? '#c4372b' : def.stroke, weight: sel ? 5 : 4,
+        dashArray: it.phase === 'existing' ? '6,6' : undefined, interactive: false,
+      }).addTo(g);
+      line.bindTooltip(`${it.name || def.label}${it.perimeter_ft ? ` · ${num(it.perimeter_ft, 0)} ft` : ''}`,
+        { permanent: true, direction: 'center', className: 'area-label', interactive: false });
+      hit.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
+      if (it.id === p.editingId) {
+        line.options.interactive = true;
+        line.pm.enable({ snappable: true });
+        line.on('pm:edit', () => {
+          const gj = line.toGeoJSON();
+          const coords = gj.geometry.coordinates as number[][];
+          props.current.onGeometry(it.id, { type: 'LineString', coordinates: coords }, measureLine(coords));
+        });
+      }
+    }
+
     for (const it of points) {
       if (it.geometry.type !== 'Point') continue;
       const def = typeDef(it.item_type);
@@ -209,7 +252,7 @@ export default function MapDesigner(p: Props) {
       const qty = it.quantity > 1 ? `<span class="pt-qty">${it.quantity}</span>` : '';
       const icon = L.divIcon({
         className: '',
-        html: `<div class="pt${sel ? ' sel' : ''}${it.phase === 'existing' ? ' existing' : ''}" style="background:${def.fill};border-color:${def.stroke}">${LETTER[def.key] ?? ''}${qty}</div>`,
+        html: `<div class="pt${it.item_type === 'valvebox' ? ' square' : ''}${sel ? ' sel' : ''}${it.phase === 'existing' ? ' existing' : ''}" style="background:${def.fill};border-color:${def.stroke}">${LETTER[def.key] ?? ''}${qty}</div>`,
         iconSize: [26, 26], iconAnchor: [13, 13],
       });
       const mk = L.marker(ll, { icon, draggable: !drawing, interactive: !drawing, autoPan: true, bubblingMouseEvents: false }).addTo(g);
@@ -248,6 +291,8 @@ export default function MapDesigner(p: Props) {
         <div className="draw-hint">
           {def.kind === 'point'
             ? `Tap the map to place ${def.label.toLowerCase()}. Tap the tool again when done.`
+            : def.kind === 'line'
+              ? 'Tap each bend of the line, then tap Finish line'
             : p.shapeMode === 'Rectangle'
               ? `Drag or tap two corners to draw the ${def.label.toLowerCase()}`
               : `Tap each corner of the ${def.label.toLowerCase()}, then tap the first corner to finish`}
@@ -267,11 +312,30 @@ export default function MapDesigner(p: Props) {
           <button className="small ghost" onClick={p.onToolDone}>Cancel</button>
         </div>
       )}
+      {def?.kind === 'line' && (
+        <div className="map-overlay" style={{ top: 60, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 8 }}>
+          <button className="small" disabled={!drawWorking || vertexCount < 1} onClick={() => {
+            const d = map.current?.pm.Draw as unknown as { Line: { _removeLastVertex: () => void } };
+            d?.Line?._removeLastVertex();
+            setVertexCount((n) => Math.max(0, n - 1));
+          }}>Undo point</button>
+          <button className="small primary" disabled={vertexCount < 2} onClick={() => {
+            const d = map.current?.pm.Draw as unknown as { Line: { _finishShape: () => void } };
+            d?.Line?._finishShape();
+          }}>Finish line</button>
+          <button className="small ghost" onClick={p.onToolDone}>Cancel</button>
+        </div>
+      )}
       {!def && (
         <form className="map-overlay top-left row" onSubmit={doSearch} style={{ gap: 8, padding: 8 }}>
           <input style={{ flex: 1, minWidth: 0 }} placeholder="Go to an address" value={search} onChange={(e) => setSearch(e.target.value)} />
           <button disabled={searching}>{searching ? '…' : 'Go'}</button>
         </form>
+      )}
+      {!def && p.selectedId && (
+        <button className="map-overlay danger map-delete" onClick={() => p.onDelete(p.selectedId as string)}>
+          Delete {(() => { const s = p.items.find((i) => i.id === p.selectedId); return s ? (s.name || typeDef(s.item_type).label).toLowerCase() : 'item'; })()}
+        </button>
       )}
       <div className="map-overlay bottom-left" style={{ width: 230 }}>
         <label className="field" style={{ gap: 2 }}>

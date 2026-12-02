@@ -127,12 +127,13 @@ export type Design = {
 
 export type Geometry =
   | { type: 'Polygon'; coordinates: number[][][] }
+  | { type: 'LineString'; coordinates: number[][] }
   | { type: 'Point'; coordinates: number[] };
 
 export type DesignItem = {
   id: string;
   design_id: string;
-  kind: 'area' | 'point';
+  kind: 'area' | 'point' | 'line';
   item_type: string;
   name: string | null;
   phase: 'existing' | 'proposed';

@@ -15,6 +15,11 @@ export function measurePolygon(coords: number[][][]) {
   return { area_sqft: Math.round(area * 10) / 10, perimeter_ft: Math.round(perim * 10) / 10 };
 }
 
+export function measureLine(coords: number[][]) {
+  const f = { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: coords } };
+  return { area_sqft: null, perimeter_ft: Math.round(turfLength(f, { units: 'kilometers' }) * FT_PER_KM * 10) / 10 };
+}
+
 /** Make sure the outer ring is closed, as GeoJSON requires. */
 export function closeRing(coords: number[][][]): number[][][] {
   return coords.map((ring) => {
@@ -58,6 +63,7 @@ export function geometryWorldBounds(geoms: Geometry[], padFrac = 0.12): Bounds |
   };
   for (const g of geoms) {
     if (g.type === 'Point') add(g.coordinates[0], g.coordinates[1]);
+    else if (g.type === 'LineString') g.coordinates.forEach((c) => add(c[0], c[1]));
     else g.coordinates[0].forEach((c) => add(c[0], c[1]));
   }
   if (!isFinite(minX)) return null;

@@ -107,6 +107,7 @@ export function buildAutoLines(items: DesignItem[], ctx: PricingContext): Estima
         if (item.kind === 'point') qty = item.quantity || 1;
         else if (pi.unit === 'sqft') qty = item.area_sqft ?? 0;
         else if (pi.unit === 'lf') qty = item.perimeter_ft ?? 0;
+        else if (item.kind === 'line') qty = 1;
         else qty = item.quantity || 1;
         qty = roundForUnit(qty, pi.unit);
         lines.push({

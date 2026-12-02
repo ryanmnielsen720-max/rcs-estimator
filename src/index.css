@@ -219,6 +219,7 @@ td input, td select { min-height: 36px; padding: 4px 8px; }
   display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
 }
+.pt.square { border-radius: 6px; }
 .pt.sel { outline: 3px solid #c4372b; outline-offset: 1px; }
 .pt.existing { opacity: 0.6; border-style: dashed; }
 .pt-qty {
@@ -268,3 +269,13 @@ td input, td select { min-height: 36px; padding: 4px 8px; }
   .toolbar .tool { font-size: 10px; }
   .map-overlay.top-left { right: 12px; }
 }
+
+.map-delete {
+  top: 64px; right: 12px; left: auto; z-index: 600; min-height: 44px; padding: 0 16px; background: #fff;
+  border: 1px solid #c4372b; color: #c4372b; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,.2);
+}
+.undo-toast {
+  position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 2000; background: #2b2b28; color: #fff;
+  border-radius: 10px; padding: 10px 14px; display: flex; gap: 14px; align-items: center; box-shadow: 0 4px 16px rgba(0,0,0,.3);
+}
+.undo-toast button { background: transparent; color: #9CCB6B; border: none; font-weight: 700; min-height: 36px; }

@@ -124,7 +124,7 @@ export default function JobWorkspace() {
     try {
       const it = must(await supabase.from('design_items').insert(row).select().single()) as DesignItem;
       setItems((cur) => [...cur, it]);
-      if (def.kind === 'area') { setSelectedId(it.id); setPanelOpen(true); }
+      if (def.kind !== 'point') { setSelectedId(it.id); setPanelOpen(true); }
     } catch (e) { setError((e as Error).message); }
   }
 
@@ -134,18 +134,58 @@ export default function JobWorkspace() {
     if (r.error) setError(r.error.message);
   }, []);
 
+  const selectedRef = useRef<string | null>(null);
+  selectedRef.current = selectedId;
+  const [undo, setUndo] = useState<DesignItem | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
+
   async function deleteItem(itemId: string) {
+    const gone = items.find((i) => i.id === itemId) ?? null;
     setItems((cur) => cur.filter((i) => i.id !== itemId));
     setSelectedId(null); setEditingId(null);
     const r = await supabase.from('design_items').delete().eq('id', itemId);
-    if (r.error) setError(r.error.message);
+    if (r.error) { setError(r.error.message); return; }
+    if (gone) {
+      setUndo(gone);
+      window.clearTimeout(undoTimer.current);
+      undoTimer.current = window.setTimeout(() => setUndo(null), 8000);
+    }
   }
+
+  async function undoDelete() {
+    const it = undo;
+    if (!it) return;
+    setUndo(null);
+    const { created_at: _c, updated_at: _u, ...row } = it as DesignItem & { created_at?: string; updated_at?: string };
+    void _c; void _u;
+    try {
+      const back = must(await supabase.from('design_items').insert(row).select().single()) as DesignItem;
+      setItems((cur) => [...cur, back]);
+      setSelectedId(back.id);
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  // Delete or Backspace removes the selected item (not while typing in a field)
+  const deleteRef = useRef(deleteItem);
+  deleteRef.current = deleteItem;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const sid = selectedRef.current;
+      if (sid) { e.preventDefault(); deleteRef.current(sid); }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   async function duplicateItem(it: DesignItem) {
     if (!design) return;
     let geometry: Geometry = it.geometry;
     const off = 0.00002;
     if (geometry.type === 'Point') geometry = { type: 'Point', coordinates: [geometry.coordinates[0] + off, geometry.coordinates[1]] };
+    else if (geometry.type === 'LineString') geometry = { type: 'LineString', coordinates: geometry.coordinates.map(([x, y]) => [x + off, y]) };
     else geometry = { type: 'Polygon', coordinates: geometry.coordinates.map((r) => r.map(([x, y]) => [x + off, y])) };
     const { id: _omit, ...rest } = it;
     void _omit;
@@ -300,6 +340,12 @@ export default function JobWorkspace() {
                   <span className="swatch" style={{ background: t.fill === 'transparent' ? '#fff' : t.fill, borderColor: t.stroke }} />{t.label}
                 </button>
               ))}
+              <div className="sep">Lines</div>
+              {ITEM_TYPES.filter((t) => t.kind === 'line').map((t) => (
+                <button key={t.key} className={`tool${tool === t.key ? ' active' : ''}`} onClick={() => { setTool(tool === t.key ? null : t.key); setSelectedId(null); setEditingId(null); }}>
+                  <span className="swatch" style={{ background: t.fill, borderColor: t.stroke, height: 4, borderRadius: 2 }} />{t.label}
+                </button>
+              ))}
               <div className="sep">Items</div>
               {ITEM_TYPES.filter((t) => t.kind === 'point').map((t) => (
                 <button key={t.key} className={`tool${tool === t.key ? ' active' : ''}`} onClick={() => { setTool(tool === t.key ? null : t.key); setSelectedId(null); setEditingId(null); }}>
@@ -317,6 +363,7 @@ export default function JobWorkspace() {
               onView={(c, z) => updateDesign({ center_lat: c.lat, center_lng: c.lng, zoom: z })}
               onOpacity={(v) => updateDesign({ satellite_opacity: v })}
               onToolDone={() => setTool(null)}
+              onDelete={deleteItem}
             />
 
             <aside className={`side${panelOpen ? ' open' : ''}`}>
@@ -388,7 +435,10 @@ export default function JobWorkspace() {
                     {items.map((i) => (
                       <div key={i.id} className="row between" style={{ padding: '6px 0', cursor: 'pointer' }} onClick={() => setSelectedId(i.id)}>
                         <span>{i.name || typeDef(i.item_type).label}{i.phase === 'existing' ? ' (existing)' : ''}</span>
-                        <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : `× ${i.quantity}`}</span>
+                        <span className="row" style={{ gap: 8 }}>
+                          <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : i.kind === 'line' ? `${Math.round(i.perimeter_ft ?? 0)} ft` : `× ${i.quantity}`}</span>
+                          <button className="ghost small danger" aria-label="Delete" onClick={(e) => { e.stopPropagation(); deleteItem(i.id); }}>✕</button>
+                        </span>
                       </div>
                     ))}
                   </section>
@@ -423,6 +473,12 @@ export default function JobWorkspace() {
           </div>
         )}
       </div>
+      {undo && (
+        <div className="undo-toast">
+          <span>Deleted {(undo.name || typeDef(undo.item_type).label).toLowerCase()}</span>
+          <button onClick={undoDelete}>Undo</button>
+        </div>
+      )}
     </div>
   );
 }

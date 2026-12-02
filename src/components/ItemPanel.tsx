@@ -77,6 +77,19 @@ export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onE
         </section>
       )}
 
+      {item.kind === 'line' && (
+        <section>
+          <div className="row between">
+            <div>
+              <div style={{ fontSize: 22, fontWeight: 700 }}>{num(item.perimeter_ft ?? 0, 0)} ft</div>
+              <div className="faint">Length of line</div>
+            </div>
+            <button className={editing ? 'primary' : ''} onClick={() => onEdit(!editing)}>{editing ? 'Done editing' : 'Edit line'}</button>
+          </div>
+          {editing && <p className="faint mt">Drag the points. Drag a middle handle to add a bend. Length updates as you go.</p>}
+        </section>
+      )}
+
       {item.kind === 'point' && (
         <section>
           <label className="field">How many at this spot
@@ -101,7 +114,7 @@ export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onE
       {priced && item.phase === 'proposed' && (
         <section>
           <h3>{def.plant ? 'Plant' : 'What goes here'}</h3>
-          {item.kind === 'area' && (
+          {item.kind !== 'point' && (
             <label className="field">Recipe
               <select value={item.recipe_id ?? ''} onChange={(e) => onChange({ recipe_id: e.target.value || null })}
                 style={!item.recipe_id && suggested.length ? { borderColor: 'var(--green)' } : undefined}>
@@ -111,7 +124,7 @@ export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onE
               </select>
             </label>
           )}
-          <label className="field mt">{item.kind === 'area' ? 'Or a single material' : def.plant ? 'Species and size' : 'Item'}
+          <label className="field mt">{item.kind !== 'point' ? (item.kind === 'line' ? 'Or a single pipe (priced per foot)' : 'Or a single material') : def.plant ? 'Species and size' : 'Item'}
             <select value={item.price_item_id ?? ''} onChange={(e) => onChange({ price_item_id: e.target.value || null })}>
               <option value="">None</option>
               {itemChoices.map((p) => (
