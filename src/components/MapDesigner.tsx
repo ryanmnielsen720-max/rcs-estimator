@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import '@geoman-io/leaflet-geoman-free';
-import type { Design, DesignItem, Geometry } from '../lib/types';
+import type { Design, DesignItem, Geometry, PriceItem } from '../lib/types';
 import { typeDef } from '../lib/catalog';
 import { closeRing, measureLine, measurePolygon, zoneLayout, type ZoneTap, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
 import { geocode } from '../lib/data';
@@ -11,6 +11,10 @@ export type NewItem = Pick<DesignItem, 'kind' | 'item_type' | 'geometry' | 'area
   spacing_ft?: number;
   /** Sprinkler heads to create with a zone, as [lng, lat] */
   heads?: number[][];
+  /** Head type chosen before drawing a zone */
+  head_price_item_id?: string | null;
+  /** Pipe chosen before drawing a line */
+  price_item_id?: string | null;
 };
 
 type Props = {
@@ -30,6 +34,7 @@ type Props = {
   onOpacity: (v: number) => void;
   onToolDone: () => void;
   onDelete: (id: string) => void;
+  priceItems: PriceItem[];
 };
 
 const MERIDIAN = { lat: 43.6121, lng: -116.3915 };
@@ -54,6 +59,11 @@ export default function MapDesigner(p: Props) {
   const [spacing, setSpacing] = useState<number>(() => {
     try { return Number(localStorage.getItem('zoneSpacing')) || 12; } catch { return 12; }
   });
+  const remembered = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+  const [headId, setHeadId] = useState<string>(() => remembered('zoneHead'));
+  const [pipeId, setPipeId] = useState<string>(() => remembered('linePipe'));
+  const headRef = useRef(headId); headRef.current = headId;
+  const pipeRef = useRef(pipeId); pipeRef.current = pipeId;
   const zoneRef = useRef({ taps, curveMode });
   zoneRef.current = { taps, curveMode };
   const zoneLayer = useRef<L.LayerGroup | null>(null);
@@ -115,6 +125,7 @@ export default function MapDesigner(p: Props) {
         cur.onCreate({
           kind: 'line', item_type: cur.tool,
           geometry: { type: 'LineString', coordinates: coords }, ...measureLine(coords),
+          price_item_id: pipeRef.current || null,
         });
         cur.onToolDone();
         return;
@@ -207,11 +218,11 @@ export default function MapDesigner(p: Props) {
     if (taps.length < 2 || !p.tool) return;
     const lay = zoneLayout(taps, spacing);
     const coords = lay.path;
-    try { localStorage.setItem('zoneSpacing', String(spacing)); } catch { /* ignore */ }
+    try { localStorage.setItem('zoneSpacing', String(spacing)); localStorage.setItem('zoneHead', headId); } catch { /* ignore */ }
     props.current.onCreate({
       kind: 'line', item_type: p.tool,
       geometry: { type: 'LineString', coordinates: coords }, ...measureLine(coords),
-      spacing_ft: spacing, heads: lay.heads,
+      spacing_ft: spacing, heads: lay.heads, head_price_item_id: headId || null,
     });
     props.current.onToolDone();
   }
@@ -380,6 +391,12 @@ export default function MapDesigner(p: Props) {
             <input type="number" min={1} step={0.5} inputMode="decimal" style={{ width: 70 }} value={spacing}
               onChange={(e) => setSpacing(Math.max(1, Number(e.target.value) || 1))} /> ft
           </label>
+          <select value={headId} onChange={(e) => setHeadId(e.target.value)} style={{ maxWidth: 200 }} aria-label="Head type">
+            <option value="">Head type: pick later</option>
+            {p.priceItems.filter((x) => x.active && x.category === 'irrigation' && /rotor|spray|sprinkler|head/i.test(x.name)).map((x) => (
+              <option key={x.id} value={x.id}>{x.name}</option>
+            ))}
+          </select>
           <div className="seg">
             <button className={!curveMode ? 'on' : ''} onClick={() => setCurveMode(false)}>Straight</button>
             <button className={curveMode ? 'on' : ''} onClick={() => setCurveMode(true)}>Curve</button>
@@ -397,7 +414,14 @@ export default function MapDesigner(p: Props) {
         </div>
       )}
       {def?.kind === 'line' && !def.zone && (
-        <div className="map-overlay" style={{ top: 60, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 8 }}>
+        <div className="map-overlay" style={{ top: 60, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', maxWidth: 'calc(100% - 24px)' }}>
+          <select value={pipeId} aria-label="Pipe" style={{ maxWidth: 220 }}
+            onChange={(e) => { setPipeId(e.target.value); try { localStorage.setItem('linePipe', e.target.value); } catch { /* ignore */ } }}>
+            <option value="">Pipe: pick later</option>
+            {p.priceItems.filter((x) => x.active && x.unit === 'lf' && x.category === 'irrigation').map((x) => (
+              <option key={x.id} value={x.id}>{x.name}</option>
+            ))}
+          </select>
           <button className="small" disabled={!drawWorking || vertexCount < 1} onClick={() => {
             const d = map.current?.pm.Draw as unknown as { Line: { _removeLastVertex: () => void } };
             d?.Line?._removeLastVertex();

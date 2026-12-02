@@ -117,7 +117,7 @@ export default function JobWorkspace() {
     if (!design || !catalog) return;
     const def = typeDef(n.item_type);
     const suggested = catalog.recipes.filter((r) => r.applies_to.includes(n.item_type));
-    const { heads, ...base } = n;
+    const { heads, head_price_item_id, ...base } = n;
     const zoneCount = items.filter((i) => i.item_type === 'sprinkler_zone').length;
     const row = {
       design_id: design.id, ...base, phase: 'proposed', quantity: 1, sort: items.length,
@@ -130,7 +130,7 @@ export default function JobWorkspace() {
       if (heads?.length) {
         const rows = heads.map((h, i) => ({
           design_id: design.id, kind: 'point', item_type: 'sprinkler', phase: 'proposed', quantity: 1,
-          geometry: { type: 'Point', coordinates: h }, zone_id: it.id, sort: items.length + 1 + i,
+          geometry: { type: 'Point', coordinates: h }, zone_id: it.id, price_item_id: head_price_item_id ?? null, sort: items.length + 1 + i,
         }));
         made = [...made, ...(must(await supabase.from('design_items').insert(rows).select()) as DesignItem[])];
       }
@@ -381,6 +381,7 @@ export default function JobWorkspace() {
               onOpacity={(v) => updateDesign({ satellite_opacity: v })}
               onToolDone={() => setTool(null)}
               onDelete={deleteItem}
+              priceItems={catalog.priceItems}
             />
 
             <aside className={`side${panelOpen ? ' open' : ''}`}>
@@ -428,7 +429,9 @@ export default function JobWorkspace() {
                       </div>
                     ))}
                     {unpriced(items).length > 0 && (
-                      <p className="faint mt">{unpriced(items).length} item{unpriced(items).length > 1 ? 's' : ''} on the map with no material or recipe picked yet.</p>
+                      <div className="notice mt" style={{ cursor: 'pointer' }} onClick={() => setSelectedId(unpriced(items)[0].id)}>
+                        <b>Not priced yet:</b> {unpricedSummary(items)}. Nothing is added to the estimate until you pick what each one is. Tap to start with the first.
+                      </div>
                     )}
                   </section>
                   <section>
@@ -506,7 +509,14 @@ export default function JobWorkspace() {
 }
 
 function unpriced(items: DesignItem[]) {
-  return items.filter((i) => i.phase === 'proposed' && !NON_PRICED.has(i.item_type) && !i.price_item_id && !i.recipe_id);
+  // A zone is just the path the heads sit on, so it never needs a price of its own
+  return items.filter((i) => i.phase === 'proposed' && !NON_PRICED.has(i.item_type) && i.item_type !== 'sprinkler_zone' && !i.price_item_id && !i.recipe_id);
+}
+
+function unpricedSummary(items: DesignItem[]) {
+  const counts = new Map<string, number>();
+  for (const i of unpriced(items)) counts.set(i.item_type, (counts.get(i.item_type) ?? 0) + 1);
+  return [...counts].map(([k, n]) => `${n} ${typeDef(k).label.toLowerCase()}${n > 1 ? (k === 'sprinkler' ? 's' : k.endsWith('s') ? '' : 's') : ''}`).join(', ');
 }
 
 function normLine(l: EstimateLine): EstimateLine {
