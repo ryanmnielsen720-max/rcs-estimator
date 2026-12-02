@@ -87,7 +87,7 @@ export default function MapDesigner(p: Props) {
 
     m.on('pm:create', (e: { layer: L.Layer }) => {
       const cur = props.current;
-      const gj = (e.layer as L.Polygon).toGeoJSON();
+      const gj = (e.layer as L.Polyline).toGeoJSON() as GeoJSON.Feature<GeoJSON.Geometry>;
       m.removeLayer(e.layer);
       if (cur.tool && gj.geometry.type === 'LineString') {
         const coords = gj.geometry.coordinates as number[][];
