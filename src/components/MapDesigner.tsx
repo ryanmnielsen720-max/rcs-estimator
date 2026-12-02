@@ -81,10 +81,30 @@ export default function MapDesigner(p: Props) {
       zoomControl: false,
     });
     L.control.zoom({ position: 'bottomright' }).addTo(m);
-    tiles.current = L.tileLayer(SATELLITE_URL, {
-      maxZoom: 23, maxNativeZoom: 19, attribution: SATELLITE_ATTRIBUTION,
-      opacity: Number(d.satellite_opacity ?? 0.6), crossOrigin: true,
-    }).addTo(m);
+    const opacity = Number(d.satellite_opacity ?? 0.6);
+    const esri = L.tileLayer(SATELLITE_URL, {
+      maxZoom: 23, maxNativeZoom: 19, attribution: SATELLITE_ATTRIBUTION, opacity, crossOrigin: true,
+    });
+    const token = import.meta.env.VITE_MAPBOX_TOKEN as string | undefined;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('rcs.basemap'); } catch { /* ignore */ }
+    if (token) {
+      const mapbox = L.tileLayer(`https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${token}`, {
+        maxZoom: 23, maxNativeZoom: 22, tileSize: 512, zoomOffset: -1, opacity, crossOrigin: true,
+        attribution: '&copy; Mapbox &copy; Vexcel &copy; Maxar',
+      });
+      const bases: Record<string, L.TileLayer> = { 'Esri satellite': esri, 'Mapbox aerial': mapbox };
+      (saved === 'Esri satellite' ? esri : mapbox).addTo(m);
+      L.control.layers(bases, undefined, { position: 'topright', collapsed: false }).addTo(m);
+      m.on('baselayerchange', (e: L.LayersControlEvent) => {
+        tiles.current = e.layer as L.TileLayer;
+        tiles.current.setOpacity(Number(props.current.design.satellite_opacity ?? 0.6));
+        try { localStorage.setItem('rcs.basemap', e.name); } catch { /* ignore */ }
+      });
+      tiles.current = saved === 'Esri satellite' ? esri : mapbox;
+    } else {
+      tiles.current = esri.addTo(m);
+    }
     group.current = L.layerGroup().addTo(m);
     zoneLayer.current = L.layerGroup().addTo(m);
     m.pm.setGlobalOptions({ snappable: true, snapDistance: 14, allowSelfIntersection: false });
