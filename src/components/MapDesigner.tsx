@@ -321,7 +321,11 @@ export default function MapDesigner(p: Props) {
         permanent: true, direction: 'center', interactive: !drawing,
         className: `area-label${sel ? ' sel' : ''}${drawing ? '' : ' clickable'}`,
       }).setLatLng(at).setContent(parts.join(' · ')).addTo(g);
-      tip.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
+      const tipEl = tip.getElement();
+      if (tipEl) {
+        L.DomEvent.disableClickPropagation(tipEl);
+        L.DomEvent.on(tipEl, 'click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
+      }
       hit.on('click', () => { if (!props.current.tool) props.current.onSelect(it.id); });
 
       if (it.id === p.editingId) {
