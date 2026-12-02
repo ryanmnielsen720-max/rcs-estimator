@@ -53,8 +53,9 @@ export default function MapDesigner(p: Props) {
     const m = L.map(el.current, {
       center, zoom: Number(d.zoom ?? (props.current.fallbackCenter ? 20 : 13)),
       maxZoom: 23, zoomSnap: 0.5, zoomDelta: 0.5, wheelPxPerZoomLevel: 90,
-      zoomControl: true,
+      zoomControl: false,
     });
+    L.control.zoom({ position: 'bottomright' }).addTo(m);
     tiles.current = L.tileLayer(SATELLITE_URL, {
       maxZoom: 23, maxNativeZoom: 19, attribution: SATELLITE_ATTRIBUTION,
       opacity: Number(d.satellite_opacity ?? 0.6), crossOrigin: true,

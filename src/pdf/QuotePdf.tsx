@@ -76,7 +76,7 @@ export default function QuotePdf({ a }: { a: PdfArgs }) {
           {settings.tagline ? <Text style={s.muted}>{settings.tagline}</Text> : null}
         </View>
         <DesignPicture items={a.items} design={a.design} width={532} height={330} canopyFt={a.canopyFt} labels={false} />
-        <Text style={{ fontSize: 16, fontFamily: 'Helvetica-Bold', marginTop: 16 }}>{estimate.title}</Text>
+        <Text style={{ fontSize: 16, fontFamily: 'Helvetica-Bold', marginTop: 16, marginBottom: 6, lineHeight: 1.2 }}>{estimate.title}</Text>
         <Text style={s.muted}>{a.jobTitle}</Text>
         <Text style={s.muted}>Quote #{estimate.quote_number} · {fmtDate(estimate.quote_date)}</Text>
         <View style={{ marginTop: 'auto', borderTopWidth: 2, borderTopColor: RED, paddingTop: 10, flexDirection: 'row' }}>
