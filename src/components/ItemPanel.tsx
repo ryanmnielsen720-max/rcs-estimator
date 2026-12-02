@@ -1,0 +1,151 @@
+import type { DesignItem, EstimateLine } from '../lib/types';
+import type { Catalog } from '../lib/data';
+import { ITEM_TYPES, NON_PRICED, typeDef, UNIT_LABEL } from '../lib/catalog';
+import { linePrice, money, num } from '../lib/calc';
+
+type Props = {
+  item: DesignItem;
+  catalog: Catalog;
+  items: DesignItem[];
+  canopyFt: number | null;
+  editing: boolean;
+  lines: EstimateLine[];
+  onEdit: (on: boolean) => void;
+  onChange: (patch: Partial<DesignItem>) => void;
+  onDelete: () => void;
+  onDuplicate: () => void;
+  onClose: () => void;
+  onCatalogChanged: () => void;
+};
+
+export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onEdit, onChange, onDelete, onDuplicate, onClose, onCatalogChanged }: Props) {
+  const def = typeDef(item.item_type);
+  const priced = !NON_PRICED.has(item.item_type);
+  const sameKind = ITEM_TYPES.filter((t) => t.kind === item.kind);
+
+  const suggested = catalog.recipes.filter((r) => r.applies_to.includes(item.item_type));
+  const others = catalog.recipes.filter((r) => !r.applies_to.includes(item.item_type));
+
+  const itemChoices = catalog.priceItems.filter((p) => p.active || p.id === item.price_item_id).filter((p) => {
+    if (def.plant) return p.category === 'plant';
+    if (item.kind === 'area') return ['material', 'hardscape', 'other'].includes(p.category);
+    return true;
+  });
+  const chosen = item.price_item_id ? catalog.priceItems.find((p) => p.id === item.price_item_id) : null;
+
+  return (
+    <>
+      <section>
+        <div className="row between">
+          <span className="pill" style={{ background: def.fill === 'transparent' ? 'var(--sand)' : def.fill, color: '#1f1f1c' }}>{def.label}</span>
+          <button className="ghost small" onClick={onClose}>Done</button>
+        </div>
+        <label className="field mt">
+          {item.kind === 'area' ? 'Name of this space (shows on the quote)' : 'Label (optional)'}
+          <input
+            key={item.id + (item.name ?? '')}
+            defaultValue={item.name ?? ''}
+            placeholder={item.kind === 'area' ? `Front yard ${def.label.toLowerCase()}` : 'Grouped by the area it sits in'}
+            onBlur={(e) => e.target.value !== (item.name ?? '') && onChange({ name: e.target.value || null })}
+          />
+        </label>
+        <div className="grid two mt" style={{ gap: 8 }}>
+          <label className="field">Type
+            <select value={item.item_type} onChange={(e) => onChange({ item_type: e.target.value })}>
+              {sameKind.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          </label>
+          <label className="field">Status
+            <select value={item.phase} onChange={(e) => onChange({ phase: e.target.value as DesignItem['phase'] })}>
+              <option value="proposed">Proposed (new)</option>
+              <option value="existing">Existing (already there)</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {item.kind === 'area' && (
+        <section>
+          <div className="row between">
+            <div>
+              <div style={{ fontSize: 22, fontWeight: 700 }}>{num(item.area_sqft ?? 0, 0)} sq ft</div>
+              <div className="faint">{num(item.perimeter_ft ?? 0, 0)} ft of edge</div>
+            </div>
+            <button className={editing ? 'primary' : ''} onClick={() => onEdit(!editing)}>{editing ? 'Done editing' : 'Edit shape'}</button>
+          </div>
+          {editing && <p className="faint mt">Drag the corners. Drag a middle handle to add a corner. Square footage updates as you go.</p>}
+        </section>
+      )}
+
+      {item.kind === 'point' && (
+        <section>
+          <label className="field">How many at this spot
+            <div className="row" style={{ gap: 6 }}>
+              <button className="icon" onClick={() => onChange({ quantity: Math.max(1, item.quantity - 1) })} aria-label="Fewer">−</button>
+              <input type="number" min={1} inputMode="numeric" style={{ width: 80, textAlign: 'center' }} value={item.quantity}
+                onChange={(e) => onChange({ quantity: Math.max(1, Math.round(Number(e.target.value) || 1)) })} />
+              <button className="icon" onClick={() => onChange({ quantity: item.quantity + 1 })} aria-label="More">+</button>
+            </div>
+          </label>
+          {def.plant && (
+            <label className="field mt">Mature width on the drawing (ft)
+              <input type="number" step="0.5" inputMode="decimal" placeholder={canopyFt ? String(canopyFt) : ''}
+                defaultValue={item.size_ft ?? ''} key={item.id + 'sz'}
+                onBlur={(e) => onChange({ size_ft: e.target.value === '' ? null : Number(e.target.value) })} />
+              <span className="faint">Blank uses the plant's mature width from the price list.</span>
+            </label>
+          )}
+        </section>
+      )}
+
+      {priced && item.phase === 'proposed' && (
+        <section>
+          <h3>{def.plant ? 'Plant' : 'What goes here'}</h3>
+          {item.kind === 'area' && (
+            <label className="field">Recipe
+              <select value={item.recipe_id ?? ''} onChange={(e) => onChange({ recipe_id: e.target.value || null })}
+                style={!item.recipe_id && suggested.length ? { borderColor: 'var(--green)' } : undefined}>
+                <option value="">{suggested.length ? `Pick one (${suggested.length} suggested)` : 'None'}</option>
+                {suggested.length > 0 && <optgroup label="Suggested">{suggested.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>}
+                {others.length > 0 && <optgroup label="Other recipes">{others.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>}
+              </select>
+            </label>
+          )}
+          <label className="field mt">{item.kind === 'area' ? 'Or a single material' : def.plant ? 'Species and size' : 'Item'}
+            <select value={item.price_item_id ?? ''} onChange={(e) => onChange({ price_item_id: e.target.value || null })}>
+              <option value="">None</option>
+              {itemChoices.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}{p.container_size ? `, ${p.container_size}` : ''} · {money(p.cost)}/{UNIT_LABEL[p.unit]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {chosen?.species && <p className="faint mt">{chosen.species}{chosen.mature_width_ft ? ` · ${chosen.mature_width_ft} ft mature width` : ''}</p>}
+          {itemChoices.length === 0 && catalog.recipes.length === 0 && (
+            <p className="faint mt">No prices yet. Add them on the Prices page, then <a href="#" onClick={(e) => { e.preventDefault(); onCatalogChanged(); }}>refresh</a>.</p>
+          )}
+          {lines.length > 0 && (
+            <div className="mt">
+              {lines.map((l, i) => (
+                <div key={i} className="row between" style={{ padding: '3px 0', fontSize: 13 }}>
+                  <span>{l.description} <span className="faint">× {num(l.quantity)} {UNIT_LABEL[l.unit ?? ''] ?? l.unit}</span></span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{money(linePrice(l))}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {item.kind === 'point' && lines.length === 0 && item.price_item_id && (
+            <p className="faint mt">This plant is combined with matching plants in the same space on the estimate.</p>
+          )}
+        </section>
+      )}
+
+      <section className="row">
+        <button onClick={onDuplicate}>Duplicate</button>
+        <div style={{ flex: 1 }} />
+        <button className="danger" onClick={() => { if (window.confirm('Remove this from the design?')) onDelete(); }}>Delete</button>
+      </section>
+    </>
+  );
+}
