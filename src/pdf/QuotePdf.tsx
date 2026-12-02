@@ -2,7 +2,7 @@ import { Document, Page, View, Text, Image, StyleSheet } from '@react-pdf/render
 import type { PdfArgs } from './download';
 import DesignPicture from './DesignPicture';
 import { ITEM_TYPES, NON_PRICED } from '../lib/catalog';
-import { money } from '../lib/calc';
+import { money, splitGroup } from '../lib/calc';
 
 const GREEN = '#3B6D11';
 const GRASS = '#4E8F2A';
@@ -119,14 +119,27 @@ export default function QuotePdf({ a }: { a: PdfArgs }) {
       <Page size="LETTER" style={s.page}>
         <Stripe /><Header a={a} /><Footer a={a} />
         <Text style={s.h1}>Estimate</Text>
-        {totals.groups.map((g) => (
-          <View key={g.name} wrap={false} style={{ marginBottom: 8 }}>
-            <Text style={s.h2}>{g.name}</Text>
-            {g.materials > 0 && <View style={s.row}><Text style={s.muted}>Materials</Text><Text style={s.muted}>{money(g.materials)}</Text></View>}
-            {g.labor > 0 && <View style={s.row}><Text style={s.muted}>Labor</Text><Text style={s.muted}>{money(g.labor)}</Text></View>}
-            <View style={[s.row, s.rule]}><Text>Subtotal</Text><Text>{money(g.subtotal)}</Text></View>
-          </View>
-        ))}
+        {[...new Set(totals.groups.map((g) => splitGroup(g.name).category))].map((cat) => {
+          const gs = totals.groups.filter((g) => splitGroup(g.name).category === cat);
+          const multi = gs.length > 1 || gs.some((g) => splitGroup(g.name).sub !== null);
+          return (
+            <View key={cat} wrap={false} style={{ marginBottom: 8 }}>
+              <Text style={s.h2}>{cat}</Text>
+              {gs.map((g) => {
+                const sub = splitGroup(g.name).sub;
+                return (
+                  <View key={g.name} style={{ marginBottom: 4 }}>
+                    {sub !== null && <Text style={{ fontFamily: 'Helvetica-Bold', marginTop: 2 }}>{sub}</Text>}
+                    {g.materials > 0 && <View style={s.row}><Text style={s.muted}>Materials</Text><Text style={s.muted}>{money(g.materials)}</Text></View>}
+                    {g.labor > 0 && <View style={s.row}><Text style={s.muted}>Labor</Text><Text style={s.muted}>{money(g.labor)}</Text></View>}
+                    {!multi && <View style={[s.row, s.rule]}><Text>Subtotal</Text><Text>{money(g.subtotal)}</Text></View>}
+                  </View>
+                );
+              })}
+              {multi && <View style={[s.row, s.rule]}><Text style={{ fontFamily: 'Helvetica-Bold' }}>{cat} total</Text><Text style={{ fontFamily: 'Helvetica-Bold' }}>{money(gs.reduce((t, g) => t + g.subtotal, 0))}</Text></View>}
+            </View>
+          );
+        })}
         {totals.fees.length > 0 && (
           <View wrap={false} style={{ marginBottom: 8 }}>
             <Text style={s.h2}>Fees and extras</Text>

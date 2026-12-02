@@ -1,6 +1,6 @@
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import type { PdfArgs } from './download';
-import { lineCost, linePrice, money, num } from '../lib/calc';
+import { compareGroups, lineCost, linePrice, money, num, splitGroup } from '../lib/calc';
 import { UNIT_LABEL } from '../lib/catalog';
 
 const s = StyleSheet.create({
@@ -20,11 +20,12 @@ const COLS = [
 export default function InternalPdf({ a }: { a: PdfArgs }) {
   const { estimate, totals } = a;
   const jm = 1 + Number(estimate.job_markup_pct || 0) / 100;
-  const groups = new Map<string, typeof a.lines>();
+  const groupMap = new Map<string, typeof a.lines>();
   for (const l of a.lines) {
     const k = l.kind === 'fee' ? 'Fees and extras' : l.group_name;
-    groups.set(k, [...(groups.get(k) ?? []), l]);
+    groupMap.set(k, [...(groupMap.get(k) ?? []), l]);
   }
+  const groups = new Map([...groupMap.entries()].sort(([x], [y]) => (x === 'Fees and extras' ? 1 : y === 'Fees and extras' ? -1 : compareGroups(x, y))));
 
   // Order list: total quantity of each priced item, grouped by vendor
   const order = new Map<string, Map<string, { name: string; qty: number; unit: string; cost: number }>>();
@@ -64,9 +65,14 @@ export default function InternalPdf({ a }: { a: PdfArgs }) {
             <Text key={h} style={[s.th, { flex: COLS[i].w, textAlign: 'r' in COLS[i] ? 'right' : 'left' }]}>{h}</Text>
           ))}
         </View>
-        {[...groups.entries()].map(([name, ls]) => (
+        {[...groups.entries()].map(([name, ls], gi, all) => {
+          const sp = splitGroup(name);
+          const newCategory = gi === 0 || splitGroup(all[gi - 1][0]).category !== sp.category;
+          const groupPrice = ls.reduce((t, l) => t + (l.kind === 'fee' ? linePrice(l) : linePrice(l) * jm), 0);
+          return (
           <View key={name}>
-            <Text style={s.h2}>{name}</Text>
+            {newCategory && sp.sub !== null && <Text style={{ ...s.h2, fontSize: 12, marginTop: 10 }}>{sp.category}</Text>}
+            <Text style={sp.sub !== null ? { fontFamily: 'Helvetica-Bold', marginTop: 4, marginBottom: 2 } : s.h2}>{sp.sub ?? sp.category}</Text>
             {ls.map((l, i) => {
               const cost = lineCost(l);
               const price = l.kind === 'fee' ? linePrice(l) : linePrice(l) * jm;
@@ -83,8 +89,10 @@ export default function InternalPdf({ a }: { a: PdfArgs }) {
                 </View>
               );
             })}
+            <View style={[s.tr, { justifyContent: 'flex-end' }]}><Text style={{ fontFamily: 'Helvetica-Bold' }}>{sp.sub ?? sp.category} total {money(groupPrice)}</Text></View>
           </View>
-        ))}
+          );
+        })}
 
         <Text style={s.h2} break>Order list by vendor</Text>
         {[...order.entries()].map(([vendor, items]) => (

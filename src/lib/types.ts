@@ -137,6 +137,8 @@ export type DesignItem = {
   design_id: string;
   kind: 'area' | 'point' | 'line';
   zone_id: string | null;
+  /** For a pipe line: the zone it feeds */
+  parent_zone_id: string | null;
   spacing_ft: number | null;
   valves: Valve[] | null;
   item_type: string;

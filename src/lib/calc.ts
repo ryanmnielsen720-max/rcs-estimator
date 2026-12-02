@@ -49,11 +49,6 @@ export type PricingContext = {
   materialMarkupPct: number;
 };
 
-const LAYER_GROUP: Record<string, string> = {
-  planting: 'Plantings', irrigation: 'Irrigation', lighting: 'Lighting',
-  hardscape: 'Hardscape features', water: 'Water features', site: 'Site',
-};
-
 /** "1–3" or "1, 2, 5" from a list of station numbers */
 export function stationLabel(stations: number[]): string {
   const s = [...new Set(stations)].filter((n) => n > 0).sort((a, b) => a - b);
@@ -73,13 +68,60 @@ export function areaLabel(item: DesignItem): string {
   return (item.name && item.name.trim()) || typeDef(item.item_type).label;
 }
 
-/** The "space" a line belongs to on the quote: the area itself, or the area a point sits in. */
-export function groupNameFor(item: DesignItem, areas: DesignItem[] = []): string {
-  if (item.kind === 'area') return areaLabel(item);
-  if (item.name && item.name.trim()) return item.name.trim();
-  const host = containingArea(item, areas);
-  if (host) return areaLabel(host);
-  return LAYER_GROUP[typeDef(item.item_type).layer] ?? 'General';
+/* ---------- grouping: by type of work, then by zone or space ---------- */
+
+export const GROUP_SEP = ' › ';
+const CATEGORY_ORDER = ['Lawn & sod', 'Plants & beds', 'Hardscape', 'Irrigation', 'Lighting', 'Water features', 'Site', 'Fees and extras'];
+
+export function categoryFor(itemType: string): string {
+  if (itemType === 'lawn') return 'Lawn & sod';
+  switch (typeDef(itemType).layer) {
+    case 'planting': return 'Plants & beds';
+    case 'hardscape': return 'Hardscape';
+    case 'irrigation': return 'Irrigation';
+    case 'lighting': return 'Lighting';
+    case 'water': return 'Water features';
+    default: return 'Site';
+  }
+}
+
+export function splitGroup(name: string): { category: string; sub: string | null } {
+  const i = name.indexOf(GROUP_SEP);
+  return i < 0 ? { category: name, sub: null } : { category: name.slice(0, i), sub: name.slice(i + GROUP_SEP.length) };
+}
+
+/** Sort groups by type of work, then name. */
+export function compareGroups(a: string, b: string): number {
+  const ca = splitGroup(a).category, cb = splitGroup(b).category;
+  const ia = CATEGORY_ORDER.indexOf(ca), ib = CATEGORY_ORDER.indexOf(cb);
+  const ra = ia < 0 ? CATEGORY_ORDER.length - 1.5 : ia, rb = ib < 0 ? CATEGORY_ORDER.length - 1.5 : ib;
+  return ra - rb || a.localeCompare(b, undefined, { numeric: true });
+}
+
+const zoneName = (z: DesignItem | undefined) => (z?.name && z.name.trim()) || 'Zone';
+
+/** The group a design item belongs to on the estimate: type of work, then zone or space. */
+export function groupNameFor(item: DesignItem, all: DesignItem[] = [], valveZoneId?: string | null): string {
+  const category = categoryFor(item.item_type);
+  const find = (id: string | null | undefined) => (id ? all.find((i) => i.id === id) : undefined);
+  let sub: string | null = null;
+
+  if (category === 'Irrigation') {
+    if (item.item_type === 'sprinkler') sub = item.zone_id ? zoneName(find(item.zone_id)) : 'Sprinkler heads';
+    else if (item.item_type === 'sprinkler_line') sub = item.parent_zone_id ? zoneName(find(item.parent_zone_id)) : 'Pipe';
+    else if (item.item_type === 'valvebox') sub = valveZoneId ? zoneName(find(valveZoneId)) : 'Valves and boxes';
+    else sub = 'Other irrigation';
+  } else if (item.kind === 'area') {
+    sub = areaLabel(item);
+  } else if (item.name && item.name.trim()) {
+    sub = item.name.trim();
+  } else if (item.kind === 'point' && typeDef(item.item_type).plant) {
+    const host = containingArea(item, all.filter((i) => i.kind === 'area'));
+    sub = host ? areaLabel(host) : 'Plants';
+  } else {
+    sub = typeDef(item.item_type).label;
+  }
+  return sub && sub !== category ? `${category}${GROUP_SEP}${sub}` : category;
 }
 
 /** Combine identical lines in the same space, so five shrubs read as one line of 5. */
@@ -109,10 +151,9 @@ function materialMarkup(pi: PriceItem, ctx: PricingContext) {
 export function buildAutoLines(items: DesignItem[], ctx: PricingContext): EstimateLine[] {
   const lines: EstimateLine[] = [];
   let sort = 0;
-  const areas = items.filter((i) => i.kind === 'area');
   for (const item of items) {
     if (item.phase !== 'proposed' || NON_PRICED.has(item.item_type)) continue;
-    const group = groupNameFor(item, areas);
+    const group = groupNameFor(item, items);
 
     // A single priced item linked directly (common for plants and point items)
     if (item.price_item_id) {
@@ -140,7 +181,7 @@ export function buildAutoLines(items: DesignItem[], ctx: PricingContext): Estima
       const pi = v.price_item_id ? ctx.priceItems.get(v.price_item_id) : null;
       if (!pi) continue;
       lines.push({
-        design_item_id: item.id, group_name: group, kind: 'material', source: 'item',
+        design_item_id: item.id, group_name: groupNameFor(item, items, v.zone_id), kind: 'material', source: 'item',
         description: describeItem(pi), price_item_id: pi.id, labor_rate_id: null,
         quantity: 1, unit: pi.unit,
         unit_cost: ctx.lockedCosts.get(pi.id) ?? Number(pi.cost),
@@ -296,7 +337,7 @@ export function computeTotals(
     groups.set(l.group_name, g);
   }
 
-  const groupList = [...groups.values()].map((g) => ({
+  const groupList = [...groups.values()].sort((a, b) => compareGroups(a.name, b.name)).map((g) => ({
     ...g,
     materials: round2(g.materials),
     labor: round2(g.labor),

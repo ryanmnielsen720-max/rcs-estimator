@@ -461,7 +461,7 @@ export default function JobWorkspace() {
                       <div key={i.id} className="row between" style={{ padding: '6px 0', cursor: 'pointer' }} onClick={() => setSelectedId(i.id)}>
                         <span>{i.name || typeDef(i.item_type).label}{i.phase === 'existing' ? ' (existing)' : ''}</span>
                         <span className="row" style={{ gap: 8 }}>
-                          <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : i.item_type === 'sprinkler_zone' ? `${items.filter((h) => h.zone_id === i.id).length} heads` : i.kind === 'line' ? `${Math.round(i.perimeter_ft ?? 0)} ft` : `× ${i.quantity}`}</span>
+                          <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : i.item_type === 'sprinkler_zone' ? `${items.filter((h) => h.zone_id === i.id && h.item_type === 'sprinkler').length} heads` : i.kind === 'line' ? `${Math.round(i.perimeter_ft ?? 0)} ft` : `× ${i.quantity}`}</span>
                           <button className="ghost small danger" aria-label="Delete" onClick={(e) => { e.stopPropagation(); deleteItem(i.id); }}>✕</button>
                         </span>
                       </div>

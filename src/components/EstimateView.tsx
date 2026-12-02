@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { DesignItem, Estimate, EstimateLine, TextEntry } from '../lib/types';
 import type { Catalog } from '../lib/data';
 import { UNITS, UNIT_LABEL, typeDef, NON_PRICED } from '../lib/catalog';
-import { lineCost, linePrice, money, num, type Totals } from '../lib/calc';
+import { compareGroups, lineCost, linePrice, money, num, splitGroup, type Totals } from '../lib/calc';
 
 type Props = {
   estimate: Estimate;
@@ -34,7 +34,7 @@ export default function EstimateView(p: Props) {
       const key = l.kind === 'fee' ? 'Fees and extras' : l.group_name;
       m.set(key, [...(m.get(key) ?? []), l]);
     }
-    return [...m.entries()];
+    return [...m.entries()].sort(([a], [b]) => (a === 'Fees and extras' ? 1 : b === 'Fees and extras' ? -1 : compareGroups(a, b)));
   }, [p.autoLines, p.manualLines]);
   const groupNames = [...new Set([...p.autoLines.map((l) => l.group_name), ...p.manualLines.map((l) => l.group_name)])];
   const jm = 1 + Number(estimate.job_markup_pct || 0) / 100;
@@ -43,9 +43,11 @@ export default function EstimateView(p: Props) {
     const byGroup = new Map<string, { area?: number; parts: Set<string> }>();
     for (const l of [...p.autoLines, ...p.manualLines]) {
       if (l.kind === 'fee') continue;
-      const g = byGroup.get(l.group_name) ?? { parts: new Set<string>() };
+      const sp = splitGroup(l.group_name);
+      const label = sp.sub ?? sp.category;
+      const g = byGroup.get(label) ?? { parts: new Set<string>() };
       if (l.kind === 'material') g.parts.add(l.description.replace(/ \(.*\)$/, ''));
-      byGroup.set(l.group_name, g);
+      byGroup.set(label, g);
     }
     for (const it of p.items) {
       if (it.kind !== 'area' || it.phase !== 'proposed' || NON_PRICED.has(it.item_type)) continue;
@@ -147,12 +149,16 @@ export default function EstimateView(p: Props) {
       {groups.length === 0 && (
         <div className="card muted mb">No lines yet. Draw areas on the Design tab and pick recipes or materials, or add a line here.</div>
       )}
-      {groups.map(([name, ls]) => {
+      {groups.map(([name, ls], gi) => {
         const g = totals.groups.find((x) => x.name === name);
+        const sp = splitGroup(name);
+        const newCategory = gi === 0 || splitGroup(groups[gi - 1][0]).category !== sp.category;
         return (
-          <div className="est-group" key={name}>
+          <div key={name}>
+            {newCategory && sp.sub !== null && <h3 style={{ margin: '18px 2px 8px' }}>{sp.category}</h3>}
+          <div className="est-group">
             <header>
-              <span>{name}</span>
+              <span>{sp.sub ?? sp.category}</span>
               <span>{g ? money(g.subtotal) : money(ls.reduce((s, l) => s + linePrice(l), 0))}</span>
             </header>
             <div className="table-wrap">
@@ -174,6 +180,7 @@ export default function EstimateView(p: Props) {
                 </tbody>
               </table>
             </div>
+          </div>
           </div>
         );
       })}

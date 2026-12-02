@@ -137,7 +137,7 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
       })()}
 
       {item.item_type === 'sprinkler_zone' && (() => {
-        const heads = items.filter((h) => h.zone_id === item.id);
+        const heads = items.filter((h) => h.zone_id === item.id && h.item_type === 'sprinkler');
         const common = heads.length && heads.every((h) => h.price_item_id === heads[0].price_item_id) ? heads[0].price_item_id : '';
         const headChoices = catalog.priceItems.filter((p) => p.active && p.category === 'irrigation' && /rotor|spray|sprinkler|head/i.test(p.name));
         return (
@@ -153,6 +153,17 @@ export default function ItemPanel({ item, catalog, items, canopyFt, editing, lin
           </section>
         );
       })()}
+
+      {item.item_type === 'sprinkler_line' && (
+        <section>
+          <label className="field">Feeds which zone (so it groups with that zone)
+            <select value={item.parent_zone_id ?? ''} onChange={(e) => onChange({ parent_zone_id: e.target.value || null })}>
+              <option value="">Not linked (shows as Pipe)</option>
+              {items.filter((z) => z.item_type === 'sprinkler_zone').map((z) => <option key={z.id} value={z.id}>{z.name || 'Zone'}</option>)}
+            </select>
+          </label>
+        </section>
+      )}
 
       {item.kind === 'point' && item.item_type !== 'valvebox' && (
         <section>
