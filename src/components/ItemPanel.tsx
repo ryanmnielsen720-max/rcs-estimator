@@ -13,12 +13,13 @@ type Props = {
   onEdit: (on: boolean) => void;
   onChange: (patch: Partial<DesignItem>) => void;
   onDelete: () => void;
+  onZoneHeads: (priceItemId: string | null) => void;
   onDuplicate: () => void;
   onClose: () => void;
   onCatalogChanged: () => void;
 };
 
-export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onEdit, onChange, onDelete, onDuplicate, onClose, onCatalogChanged }: Props) {
+export default function ItemPanel({ item, catalog, items, canopyFt, editing, lines, onEdit, onChange, onDelete, onZoneHeads, onDuplicate, onClose, onCatalogChanged }: Props) {
   const def = typeDef(item.item_type);
   const priced = !NON_PRICED.has(item.item_type);
   const sameKind = ITEM_TYPES.filter((t) => t.kind === item.kind);
@@ -89,6 +90,24 @@ export default function ItemPanel({ item, catalog, canopyFt, editing, lines, onE
           {editing && <p className="faint mt">Drag the points. Drag a middle handle to add a bend. Length updates as you go.</p>}
         </section>
       )}
+
+      {item.item_type === 'sprinkler_zone' && (() => {
+        const heads = items.filter((h) => h.zone_id === item.id);
+        const common = heads.length && heads.every((h) => h.price_item_id === heads[0].price_item_id) ? heads[0].price_item_id : '';
+        const headChoices = catalog.priceItems.filter((p) => p.active && p.category === 'irrigation' && /rotor|spray|sprinkler|head/i.test(p.name));
+        return (
+          <section>
+            <div style={{ fontSize: 22, fontWeight: 700 }}>{heads.length} heads</div>
+            <div className="faint">Set at {num(item.spacing_ft ?? 0, 1)} ft apart. Drag a head to move it, or select it and delete it.</div>
+            <label className="field mt">Head type for the whole zone
+              <select value={common ?? ''} onChange={(e) => onZoneHeads(e.target.value || null)}>
+                <option value="">{heads.length && common === '' && heads.some((h) => h.price_item_id) ? 'Mixed' : 'None yet'}</option>
+                {headChoices.map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.cost)}</option>)}
+              </select>
+            </label>
+          </section>
+        );
+      })()}
 
       {item.kind === 'point' && (
         <section>

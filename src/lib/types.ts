@@ -134,6 +134,8 @@ export type DesignItem = {
   id: string;
   design_id: string;
   kind: 'area' | 'point' | 'line';
+  zone_id: string | null;
+  spacing_ft: number | null;
   item_type: string;
   name: string | null;
   phase: 'existing' | 'proposed';

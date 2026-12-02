@@ -9,6 +9,8 @@ export type ItemTypeDef = {
   sizeFt?: number;
   /** Plants show a mature canopy circle */
   plant?: boolean;
+  /** A line that places sprinkler heads along itself at a set spacing */
+  zone?: boolean;
 };
 
 export const ITEM_TYPES: ItemTypeDef[] = [
@@ -31,6 +33,7 @@ export const ITEM_TYPES: ItemTypeDef[] = [
   { key: 'boulder', label: 'Boulder', kind: 'point', layer: 'hardscape', fill: '#888780', stroke: '#444441', sizeFt: 3 },
   { key: 'light', label: 'Light', kind: 'point', layer: 'lighting', fill: '#EF9F27', stroke: '#854F0B', sizeFt: 1 },
   { key: 'waterfall', label: 'Waterfall', kind: 'point', layer: 'water', fill: '#378ADD', stroke: '#0C447C', sizeFt: 4 },
+  { key: 'sprinkler_zone', label: 'Sprinkler zone', kind: 'line', layer: 'irrigation', fill: '#0C9BD9', stroke: '#0C7BB3', zone: true },
   { key: 'sprinkler_line', label: 'Sprinkler line', kind: 'line', layer: 'irrigation', fill: '#1E6FD9', stroke: '#1E6FD9' },
 ];
 

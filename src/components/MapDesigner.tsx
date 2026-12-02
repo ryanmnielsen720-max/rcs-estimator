@@ -3,11 +3,15 @@ import L from 'leaflet';
 import '@geoman-io/leaflet-geoman-free';
 import type { Design, DesignItem, Geometry } from '../lib/types';
 import { typeDef } from '../lib/catalog';
-import { closeRing, measureLine, measurePolygon, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
+import { closeRing, measureLine, measurePolygon, zoneLayout, type ZoneTap, M_PER_FT, SATELLITE_ATTRIBUTION, SATELLITE_URL } from '../lib/geo';
 import { geocode } from '../lib/data';
 import { num } from '../lib/calc';
 
-export type NewItem = Pick<DesignItem, 'kind' | 'item_type' | 'geometry' | 'area_sqft' | 'perimeter_ft'>;
+export type NewItem = Pick<DesignItem, 'kind' | 'item_type' | 'geometry' | 'area_sqft' | 'perimeter_ft'> & {
+  spacing_ft?: number;
+  /** Sprinkler heads to create with a zone, as [lng, lat] */
+  heads?: number[][];
+};
 
 type Props = {
   design: Design;
@@ -44,6 +48,16 @@ export default function MapDesigner(p: Props) {
   const [searching, setSearching] = useState(false);
   const [vertexCount, setVertexCount] = useState(0);
 
+  // Sprinkler zone drawing
+  const [taps, setTaps] = useState<ZoneTap[]>([]);
+  const [curveMode, setCurveMode] = useState(false);
+  const [spacing, setSpacing] = useState<number>(() => {
+    try { return Number(localStorage.getItem('zoneSpacing')) || 12; } catch { return 12; }
+  });
+  const zoneRef = useRef({ taps, curveMode });
+  zoneRef.current = { taps, curveMode };
+  const zoneLayer = useRef<L.LayerGroup | null>(null);
+
   // Create the map once
   useEffect(() => {
     if (!el.current) return;
@@ -62,6 +76,7 @@ export default function MapDesigner(p: Props) {
       opacity: Number(d.satellite_opacity ?? 0.6), crossOrigin: true,
     }).addTo(m);
     group.current = L.layerGroup().addTo(m);
+    zoneLayer.current = L.layerGroup().addTo(m);
     m.pm.setGlobalOptions({ snappable: true, snapDistance: 14, allowSelfIntersection: false });
     m.pm.setLang('en', {
       tooltips: {
@@ -77,6 +92,11 @@ export default function MapDesigner(p: Props) {
       const cur = props.current;
       if (!cur.tool) { cur.onSelect(null); return; }
       const def = typeDef(cur.tool);
+      if (def.zone) {
+        const z = zoneRef.current;
+        setTaps([...z.taps, { ll: [e.latlng.lng, e.latlng.lat], curve: z.curveMode && z.taps.length > 0, head: !z.curveMode }]);
+        return;
+      }
       if (def.kind !== 'point') return;
       cur.onCreate({
         kind: 'point', item_type: def.key,
@@ -139,6 +159,7 @@ export default function MapDesigner(p: Props) {
     if (!m) return;
     m.pm.disableDraw();
     setVertexCount(0);
+    setTaps([]); setCurveMode(false);
     if (!p.tool) { m.getContainer().style.cursor = ''; return; }
     const def = typeDef(p.tool);
     if (def.kind === 'area') {
@@ -148,6 +169,8 @@ export default function MapDesigner(p: Props) {
         hintlineStyle: { color: def.stroke, dashArray: '5,5' },
         finishOn: null,
       } as L.PM.DrawModeOptions);
+    } else if (def.zone) {
+      m.getContainer().style.cursor = 'crosshair';
     } else if (def.kind === 'line') {
       m.pm.enableDraw('Line', {
         templineStyle: { color: def.stroke, weight: 4 },
@@ -159,6 +182,39 @@ export default function MapDesigner(p: Props) {
       m.getContainer().style.cursor = 'crosshair';
     }
   }, [p.tool, p.shapeMode]);
+
+  // Preview of the zone being drawn: the path and where the heads will land
+  const preview = taps.length ? zoneLayout(taps, spacing) : null;
+  useEffect(() => {
+    const zl = zoneLayer.current;
+    if (!zl) return;
+    zl.clearLayers();
+    if (!p.tool || !typeDef(p.tool).zone || taps.length === 0) return;
+    const lay = zoneLayout(taps, spacing);
+    const color = typeDef(p.tool).stroke;
+    L.polyline(lay.path.map(([lng, lat]) => L.latLng(lat, lng)), { color, weight: 3, dashArray: '6,6', interactive: false }).addTo(zl);
+    taps.forEach((t, i) => {
+      if (!t.head && i !== taps.length - 1) {
+        L.circleMarker(L.latLng(t.ll[1], t.ll[0]), { radius: 3, color, weight: 2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(zl);
+      }
+    });
+    lay.heads.forEach(([lng, lat]) => {
+      L.circleMarker(L.latLng(lat, lng), { radius: 7, color: '#0C447C', weight: 2, fillColor: '#378ADD', fillOpacity: 1, interactive: false }).addTo(zl);
+    });
+  }, [taps, spacing, p.tool]);
+
+  function finishZone() {
+    if (taps.length < 2 || !p.tool) return;
+    const lay = zoneLayout(taps, spacing);
+    const coords = lay.path;
+    try { localStorage.setItem('zoneSpacing', String(spacing)); } catch { /* ignore */ }
+    props.current.onCreate({
+      kind: 'line', item_type: p.tool,
+      geometry: { type: 'LineString', coordinates: coords }, ...measureLine(coords),
+      spacing_ft: spacing, heads: lay.heads,
+    });
+    props.current.onToolDone();
+  }
 
   // Draw all items
   useEffect(() => {
@@ -291,6 +347,8 @@ export default function MapDesigner(p: Props) {
         <div className="draw-hint">
           {def.kind === 'point'
             ? `Tap the map to place ${def.label.toLowerCase()}. Tap the tool again when done.`
+            : def.zone
+              ? 'Tap where the first head goes. Heads fill in at your spacing. Tap each corner and the end, then Finish zone.'
             : def.kind === 'line'
               ? 'Tap each bend of the line, then tap Finish line'
             : p.shapeMode === 'Rectangle'
@@ -312,7 +370,29 @@ export default function MapDesigner(p: Props) {
           <button className="small ghost" onClick={p.onToolDone}>Cancel</button>
         </div>
       )}
-      {def?.kind === 'line' && (
+      {def?.zone && (
+        <div className="map-overlay zone-bar">
+          <label className="row" style={{ gap: 6 }}>Spacing
+            <input type="number" min={1} step={0.5} inputMode="decimal" style={{ width: 70 }} value={spacing}
+              onChange={(e) => setSpacing(Math.max(1, Number(e.target.value) || 1))} /> ft
+          </label>
+          <div className="seg">
+            <button className={!curveMode ? 'on' : ''} onClick={() => setCurveMode(false)}>Straight</button>
+            <button className={curveMode ? 'on' : ''} onClick={() => setCurveMode(true)}>Curve</button>
+          </div>
+          {curveMode && (
+            <button className="small" disabled={taps.length < 1}
+              title="Curve taps are bend points. Tap here to put a head at the last tap."
+              onClick={() => setTaps(taps.map((t, i) => (i === taps.length - 1 ? { ...t, head: true } : t)))}>Head here</button>
+          )}
+          <button className="small" disabled={taps.length < 1} onClick={() => setTaps(taps.slice(0, -1))}>Undo</button>
+          <button className="small primary" disabled={taps.length < 2} onClick={finishZone}>
+            Finish zone{preview ? ` (${preview.heads.length} heads)` : ''}
+          </button>
+          <button className="small ghost" onClick={p.onToolDone}>Cancel</button>
+        </div>
+      )}
+      {def?.kind === 'line' && !def.zone && (
         <div className="map-overlay" style={{ top: 60, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 8 }}>
           <button className="small" disabled={!drawWorking || vertexCount < 1} onClick={() => {
             const d = map.current?.pm.Draw as unknown as { Line: { _removeLastVertex: () => void } };

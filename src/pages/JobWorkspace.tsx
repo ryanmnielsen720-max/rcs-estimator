@@ -117,13 +117,24 @@ export default function JobWorkspace() {
     if (!design || !catalog) return;
     const def = typeDef(n.item_type);
     const suggested = catalog.recipes.filter((r) => r.applies_to.includes(n.item_type));
+    const { heads, ...base } = n;
+    const zoneCount = items.filter((i) => i.item_type === 'sprinkler_zone').length;
     const row = {
-      design_id: design.id, ...n, phase: 'proposed', quantity: 1, sort: items.length,
+      design_id: design.id, ...base, phase: 'proposed', quantity: 1, sort: items.length,
+      name: n.item_type === 'sprinkler_zone' ? `Zone ${zoneCount + 1}` : undefined,
       recipe_id: def.kind === 'area' && suggested.length === 1 ? suggested[0].id : null,
     };
     try {
       const it = must(await supabase.from('design_items').insert(row).select().single()) as DesignItem;
-      setItems((cur) => [...cur, it]);
+      let made: DesignItem[] = [it];
+      if (heads?.length) {
+        const rows = heads.map((h, i) => ({
+          design_id: design.id, kind: 'point', item_type: 'sprinkler', phase: 'proposed', quantity: 1,
+          geometry: { type: 'Point', coordinates: h }, zone_id: it.id, sort: items.length + 1 + i,
+        }));
+        made = [...made, ...(must(await supabase.from('design_items').insert(rows).select()) as DesignItem[])];
+      }
+      setItems((cur) => [...cur, ...made]);
       if (def.kind !== 'point') { setSelectedId(it.id); setPanelOpen(true); }
     } catch (e) { setError((e as Error).message); }
   }
@@ -136,16 +147,16 @@ export default function JobWorkspace() {
 
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedId;
-  const [undo, setUndo] = useState<DesignItem | null>(null);
+  const [undo, setUndo] = useState<DesignItem[] | null>(null);
   const undoTimer = useRef<number | undefined>(undefined);
 
   async function deleteItem(itemId: string) {
-    const gone = items.find((i) => i.id === itemId) ?? null;
-    setItems((cur) => cur.filter((i) => i.id !== itemId));
+    const gone = items.filter((i) => i.id === itemId || i.zone_id === itemId);
+    setItems((cur) => cur.filter((i) => i.id !== itemId && i.zone_id !== itemId));
     setSelectedId(null); setEditingId(null);
     const r = await supabase.from('design_items').delete().eq('id', itemId);
     if (r.error) { setError(r.error.message); return; }
-    if (gone) {
+    if (gone.length) {
       setUndo(gone);
       window.clearTimeout(undoTimer.current);
       undoTimer.current = window.setTimeout(() => setUndo(null), 8000);
@@ -153,15 +164,21 @@ export default function JobWorkspace() {
   }
 
   async function undoDelete() {
-    const it = undo;
-    if (!it) return;
+    const gone = undo;
+    if (!gone) return;
     setUndo(null);
-    const { created_at: _c, updated_at: _u, ...row } = it as DesignItem & { created_at?: string; updated_at?: string };
-    void _c; void _u;
+    const rows = gone.map((it) => {
+      const { created_at: _c, updated_at: _u, ...row } = it as DesignItem & { created_at?: string; updated_at?: string };
+      void _c; void _u;
+      return row;
+    });
     try {
-      const back = must(await supabase.from('design_items').insert(row).select().single()) as DesignItem;
-      setItems((cur) => [...cur, back]);
-      setSelectedId(back.id);
+      // The zone (or single item) goes back first, then its heads
+      const first = must(await supabase.from('design_items').insert(rows[0]).select().single()) as DesignItem;
+      let back = [first];
+      if (rows.length > 1) back = [...back, ...(must(await supabase.from('design_items').insert(rows.slice(1)).select()) as DesignItem[])];
+      setItems((cur) => [...cur, ...back]);
+      setSelectedId(first.id);
     } catch (e) { setError((e as Error).message); }
   }
 
@@ -378,6 +395,11 @@ export default function JobWorkspace() {
                   onEdit={(on) => setEditingId(on ? selected.id : null)}
                   onChange={(patch) => updateItem(selected.id, patch)}
                   onDelete={() => deleteItem(selected.id)}
+                  onZoneHeads={async (priceId) => {
+                    setItems((cur) => cur.map((i) => (i.zone_id === selected.id ? { ...i, price_item_id: priceId } : i)));
+                    const r = await supabase.from('design_items').update({ price_item_id: priceId }).eq('zone_id', selected.id);
+                    if (r.error) setError(r.error.message);
+                  }}
                   onDuplicate={() => duplicateItem(selected)}
                   onClose={() => { setSelectedId(null); setEditingId(null); }}
                   onCatalogChanged={reloadCatalog}
@@ -432,11 +454,11 @@ export default function JobWorkspace() {
                   <section>
                     <h3>On the map</h3>
                     {items.length === 0 && <p className="faint">Nothing drawn yet. Pick a tool on the left.</p>}
-                    {items.map((i) => (
+                    {items.filter((i) => !i.zone_id).map((i) => (
                       <div key={i.id} className="row between" style={{ padding: '6px 0', cursor: 'pointer' }} onClick={() => setSelectedId(i.id)}>
                         <span>{i.name || typeDef(i.item_type).label}{i.phase === 'existing' ? ' (existing)' : ''}</span>
                         <span className="row" style={{ gap: 8 }}>
-                          <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : i.kind === 'line' ? `${Math.round(i.perimeter_ft ?? 0)} ft` : `× ${i.quantity}`}</span>
+                          <span className="faint">{i.kind === 'area' ? `${Math.round(i.area_sqft ?? 0)} sq ft` : i.item_type === 'sprinkler_zone' ? `${items.filter((h) => h.zone_id === i.id).length} heads` : i.kind === 'line' ? `${Math.round(i.perimeter_ft ?? 0)} ft` : `× ${i.quantity}`}</span>
                           <button className="ghost small danger" aria-label="Delete" onClick={(e) => { e.stopPropagation(); deleteItem(i.id); }}>✕</button>
                         </span>
                       </div>
@@ -475,7 +497,7 @@ export default function JobWorkspace() {
       </div>
       {undo && (
         <div className="undo-toast">
-          <span>Deleted {(undo.name || typeDef(undo.item_type).label).toLowerCase()}</span>
+          <span>Deleted {(undo[0].name || typeDef(undo[0].item_type).label).toLowerCase()}{undo.length > 1 ? ` and ${undo.length - 1} heads` : ''}</span>
           <button onClick={undoDelete}>Undo</button>
         </div>
       )}

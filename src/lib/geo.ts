@@ -20,6 +20,69 @@ export function measureLine(coords: number[][]) {
   return { area_sqft: null, perimeter_ft: Math.round(turfLength(f, { units: 'kilometers' }) * FT_PER_KM * 10) / 10 };
 }
 
+export type ZoneTap = { ll: [number, number]; curve: boolean; head: boolean };
+
+/**
+ * Lay out a sprinkler zone. Every tap marked as a head gets a head exactly where it was tapped.
+ * Between two heads, more heads are placed at exactly the set spacing, measured along the path
+ * (straight or curved). Whatever is left over stays as the short gap next to the last head.
+ */
+export function zoneLayout(taps: ZoneTap[], spacingFt: number) {
+  if (taps.length === 0) return { path: [] as number[][], heads: [] as number[][], lengthFt: 0 };
+  const lat0 = taps[0].ll[1], lng0 = taps[0].ll[0];
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 110540;
+  const toXY = (p: number[]) => [(p[0] - lng0) * kx, (p[1] - lat0) * ky];
+  const toLL = (x: number, y: number) => [x / kx + lng0, y / ky + lat0];
+  const P = taps.map((t) => toXY(t.ll));
+
+  // Sample each tap-to-tap piece. Curved pieces use a smooth spline through the taps.
+  const pieces: number[][][] = [];
+  for (let i = 1; i < P.length; i++) {
+    if (!taps[i].curve) { pieces.push([P[i - 1], P[i]]); continue; }
+    const p0 = P[Math.max(0, i - 2)], p1 = P[i - 1], p2 = P[i], p3 = P[Math.min(P.length - 1, i + 1)];
+    const pts: number[][] = [];
+    const N = 20;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N, t2 = t * t, t3 = t2 * t;
+      const f = (a: number, b: number, c: number, d: number) =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      pts.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+    pieces.push(pts);
+  }
+
+  // Full path with the distance travelled at every sample
+  const path: number[][] = [P[0]];
+  const dist: number[] = [0];
+  const tapAt: number[] = [0]; // index in path of each tap
+  for (const pc of pieces) {
+    for (let k = 1; k < pc.length; k++) {
+      const prev = path[path.length - 1];
+      path.push(pc[k]);
+      dist.push(dist[dist.length - 1] + Math.hypot(pc[k][0] - prev[0], pc[k][1] - prev[1]) / M_PER_FT);
+    }
+    tapAt.push(path.length - 1);
+  }
+  const at = (s: number) => {
+    let j = 1;
+    while (j < dist.length - 1 && dist[j] < s) j++;
+    const d0 = dist[j - 1], d1 = dist[j];
+    const f = d1 > d0 ? (s - d0) / (d1 - d0) : 0;
+    return toLL(path[j - 1][0] + (path[j][0] - path[j - 1][0]) * f, path[j - 1][1] + (path[j][1] - path[j - 1][1]) * f);
+  };
+
+  const headTaps = taps.map((t, i) => (i === 0 || i === taps.length - 1 || t.head ? i : -1)).filter((i) => i >= 0);
+  const heads: number[][] = [];
+  for (let h = 0; h < headTaps.length; h++) {
+    const s0 = dist[tapAt[headTaps[h]]];
+    heads.push([...taps[headTaps[h]].ll]);
+    if (h === headTaps.length - 1 || spacingFt <= 0) continue;
+    const s1 = dist[tapAt[headTaps[h + 1]]];
+    for (let s = s0 + spacingFt; s < s1 - 1; s += spacingFt) heads.push(at(s));
+  }
+  return { path: path.map(([x, y]) => toLL(x, y)), heads, lengthFt: dist[dist.length - 1] };
+}
+
 /** Make sure the outer ring is closed, as GeoJSON requires. */
 export function closeRing(coords: number[][][]): number[][][] {
   return coords.map((ring) => {
