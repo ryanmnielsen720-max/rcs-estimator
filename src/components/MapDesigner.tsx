@@ -171,6 +171,8 @@ export default function MapDesigner(p: Props) {
         dashArray: existing ? '6,6' : undefined,
         fillColor: def.fill === 'transparent' ? def.stroke : def.fill,
         fillOpacity: def.fill === 'transparent' ? 0 : existing ? 0.2 : 0.55,
+        // Outline-only shapes (the property line) are only tappable on their edge
+        fill: def.fill !== 'transparent',
         // While a tool is active, taps pass through to the map so you can draw or place inside an area
         interactive: !drawing,
         bubblingMouseEvents: false,
